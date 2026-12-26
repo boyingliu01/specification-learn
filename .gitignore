@@ -1,2 +1,10 @@
+node_modules/
+dist/
+coverage/
 .xp-gate/
 .quality-history.jsonl
+.worktrees/
+*.db
+*.db-shm
+*.db-wal
+.env
