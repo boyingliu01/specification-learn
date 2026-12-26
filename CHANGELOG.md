@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0] - 2026-12-26
+
+### Added
+- 可插拔 Notifier（LogNotifier / DingTalkNotifier，markdown 转义、重试、failureClass）
+- 通知服务：claim-before-send 幂等、push_enabled/quiet_hours/weekly_limit 过滤、notification_log
+- 调度器：daily/due/recheck 任务 + scheduler_runs 租约（no-op 不锁日）
+- 延迟抽考自动化：exam_pass、exam_draw（部分唯一索引）、POST /api/recheck/schedule、runRecheck
+- 费曼复述（文字版）：提交/抽样 10%/抽检/统计；practice/today 不含 feynman 题
+- 题库审核发布后台接口：review/publish/retire + pending 列表
+- 业务日 APP_TIMEZONE（Intl）；墓碑 TOMBSTONE_SALT HMAC；audit detail 递归假名化；删除级联覆盖 v2 表；restore
+- 用户偏好：push_enabled/push_time/weekly_limit/quiet_hours
+- 统计聚合 k≥5
+
+### Changed
+- 业务日判定从 UTC 改为全局 APP_TIMEZONE（默认 Asia/Shanghai）
+- maxAnswersPerQuestionPerDay=3（第 4 次 429）
+- 删除/墓碑：user_deleted 以 HMAC 摘要为主键（不存明文）
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

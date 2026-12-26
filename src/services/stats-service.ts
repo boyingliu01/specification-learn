@@ -1,5 +1,6 @@
 import { byDimension, firstAttempts, hardest, mustKnow, overview, rate } from '../domain/stats.js';
-import type { AttemptRepository, MemoryRepository, QuestionRepository } from '../storage/repositories.js';
+import { businessDate } from '../config.js';
+import type { AttemptRepository, MemoryRepository, QuestionRepository, UserDeletedRepository } from '../storage/repositories.js';
 
 export interface UserProgress {
   userId: string;
@@ -19,36 +20,44 @@ export class StatsService {
     private readonly memory: MemoryRepository,
     private readonly clock: { now(): Date },
     private readonly minUsers: number,
+    private readonly timezone: string = 'Asia/Shanghai',
+    private readonly deleted?: UserDeletedRepository,
   ) {}
+
+  private visibleAttempts() {
+    const all = this.attempts.all();
+    if (!this.deleted) return all;
+    return all.filter((a) => !this.deleted!.isDeleted(a.userId));
+  }
 
   overview() {
     const now = this.clock.now();
-    return overview(this.attempts.all().map((a) => ({ userId: a.userId, questionId: a.questionId, correct: a.correct, createdAt: a.createdAt })), now);
+    return overview(this.visibleAttempts().map((a) => ({ userId: a.userId, questionId: a.questionId, correct: a.correct, createdAt: a.createdAt })), now);
   }
 
   dimensions() {
     const qs = new Map(this.questions.list().map((q) => [q.id, { id: q.id, dimension: q.dimension, mustKnow: q.mustKnow }]));
-    return byDimension(this.attempts.all(), qs, this.minUsers);
+    return byDimension(this.visibleAttempts(), qs, this.minUsers);
   }
 
   mustKnow() {
     const qs = this.questions.list({ status: 'published' }).map((q) => ({ id: q.id, dimension: q.dimension, mustKnow: q.mustKnow }));
-    return mustKnow(this.attempts.all(), qs);
+    return mustKnow(this.visibleAttempts(), qs);
   }
 
   hardest() {
     const qs = new Map(this.questions.list().map((q) => [q.id, { id: q.id, dimension: q.dimension, mustKnow: q.mustKnow }]));
-    return hardest(this.attempts.all(), qs, this.minUsers);
+    return hardest(this.visibleAttempts(), qs, this.minUsers);
   }
 
   progress(userId: string): UserProgress {
-    const rows = this.attempts.byUser(userId);
+    const rows = this.deleted?.isDeleted(userId) ? [] : this.attempts.byUser(userId);
     const now = this.clock.now();
-    const dates = [...new Set(rows.map((r) => r.createdAt.slice(0, 10)))];
-    const memory = this.memory.byUser(userId);
+    const dates = [...new Set(rows.map((r) => businessDate(new Date(r.createdAt), this.timezone)))];
+    const memory = this.deleted?.isDeleted(userId) ? [] : this.memory.byUser(userId);
     const wrong = [...new Set(rows.filter((r) => !r.correct).map((r) => r.questionId))];
     const qs = new Map(this.questions.list().map((q) => [q.id, q]));
-    const today = now.toISOString().slice(0, 10);
+    const today = businessDate(now, this.timezone);
     return {
       userId,
       totalAttempts: rows.length,

@@ -1,0 +1,1 @@
+{"decision":"recorded","adr":"docs/adr/0002-v2-push-scheduler-and-privacy.md","reason":"v2 引入推送/调度/费曼/抽考与新的隐私与配额契约（业务日时区、墓碑盐、通知内容安全），属于难以回退的接口与数据契约变更，记录被否决方案与理由"}
