@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261226-13",
   "task_description": "规范学习助手 v4：v3 BACKLOG 收敛 + 题目反馈复审流 + 题库种子（故障案例必考题）+ 报告健壮性（周触达/mustKnow k 下限、删除口径统一、分桶业务日、跨用户读审计）",
-  "phase": 4,
+  "phase": 5,
   "status": "in_progress",
   "started_at": "2026-12-26T14:05:10.286Z",
   "phase_history": [
@@ -26,14 +26,24 @@
     {
       "phase": 3,
       "phase_name": "BUILD",
-      "status": "in_progress",
-      "started_at": "2026-12-26T14:26:33.195Z"
+      "status": "completed",
+      "started_at": "2026-12-26T14:26:33.195Z",
+      "completed_at": "2026-12-26T14:38:57.297Z",
+      "duration_seconds": 744
     },
     {
       "phase": 4,
       "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-26T14:32:41.734Z",
+      "completed_at": "2026-12-26T14:38:58.196Z",
+      "duration_seconds": 376
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
       "status": "in_progress",
-      "started_at": "2026-12-26T14:32:41.734Z"
+      "started_at": "2026-12-26T14:39:07.263Z"
     }
   ],
   "isolation": {
@@ -48,7 +58,13 @@
     "specification": ".sprint-state/phase-outputs/specification.yaml",
     "slices": ".sprint-state/phase-outputs/slices-manifest.json",
     "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
-    "delphi_verdict": "APPROVED"
+    "delphi_verdict": "APPROVED",
+    "implementation": "src/",
+    "tests": "test/",
+    "coverage": "91.2%",
+    "review_report": ".sprint-state/phase-outputs/review-report.md",
+    "alignment": ".sprint-state/phase-outputs/test-alignment-report.json",
+    "feedback_log": ".sprint-state/phase-outputs/feedback-log.md"
   },
   "metrics": {}
 }

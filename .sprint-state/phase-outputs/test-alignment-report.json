@@ -1,6 +1,6 @@
 {
   "alignment_status": "PASS",
-  "head_commit": "c752d3ce09b23b8ab094ce8bc10f7f48cf5ced2f",
+  "head_commit": "83f857292aef2d448d4161956e041a9b44e160ca",
   "spec_hash": "d42755cff27eb56539d776c8e037bd79cb8c7ccb80a23b80011274b799ef4c34",
   "spec_path": ".sprint-state/phase-outputs/specification.yaml",
   "req_test_mapping": {
