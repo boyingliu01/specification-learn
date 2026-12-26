@@ -289,3 +289,19 @@ describe('v4 report robustness', () => {
     expect(r.buckets.map((b) => b.label)).toEqual(['1-7d']);
   });
 });
+
+describe('v5 learning minutes', () => {
+  it('learningMinutesPerWeek from sessions; suppressed under k in org report; personal numeric', async () => {
+    const ctx = setupTestApp('2026-12-27T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'lm-1' });
+    const s = await inject(ctx, { method: 'POST', url: '/api/practice/sessions', user: 'u1', role: 'learner', body: { question_id: 'lm-1' } });
+    ctx.clock.set('2026-12-27T01:10:00.000Z');
+    await inject(ctx, { method: 'POST', url: `/api/practice/sessions/${s.json().id}/end`, user: 'u1', role: 'learner' });
+    await inject(ctx, { method: 'POST', url: '/api/practice/attempts', user: 'u1', role: 'learner', body: { user_id: 'u1', question_id: 'lm-1', answer: 'B' }, headers: { 'idempotency-key': 'lm1' } });
+    const org = await inject(ctx, { method: 'GET', url: '/api/stats/report?month=2026-12', user: 'admin', role: 'admin' });
+    expect(org.json().learningMinutesPerWeek).toEqual({ value: null, suppressed: true });
+    const own = await inject(ctx, { method: 'GET', url: '/api/users/u1/report?from=2026-12-01&to=2026-12-31', user: 'u1', role: 'learner' });
+    expect(own.json().learningMinutesPerWeek).toBeGreaterThan(0);
+    await ctx.close();
+  });
+});

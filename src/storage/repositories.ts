@@ -769,3 +769,119 @@ export class FeedbackRepository {
     this.db.prepare('DELETE FROM question_feedback WHERE user_id = ?').run(userId);
   }
 }
+
+
+export interface UserRecord {
+  userId: string;
+  unionId: string | null;
+  role: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function rowToUser(r: any): UserRecord {
+  return { userId: r.user_id, unionId: r.union_id, role: r.role, status: r.status, createdAt: r.created_at, updatedAt: r.updated_at };
+}
+
+export class UserRepository {
+  constructor(private readonly db: Db) {}
+
+  get(userId: string): UserRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId) as any;
+    return r ? rowToUser(r) : undefined;
+  }
+
+  getByUnion(unionId: string): UserRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM users WHERE union_id = ?').get(unionId) as any;
+    return r ? rowToUser(r) : undefined;
+  }
+
+  insert(u: { userId: string; unionId: string; role: string; status?: string; at: string }): UserRecord {
+    this.db.prepare('INSERT INTO users (user_id, union_id, role, status, created_at, updated_at) VALUES (?,?,?,?,?,?)').run(
+      u.userId, u.unionId, u.role, u.status ?? 'active', u.at, u.at,
+    );
+    return this.get(u.userId)!;
+  }
+
+  setRole(userId: string, role: string, at: string): void {
+    this.db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE user_id = ?').run(role, at, userId);
+  }
+
+  setStatus(userId: string, status: string, at: string): void {
+    this.db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE user_id = ?').run(status, at, userId);
+  }
+
+  list(filter: { status?: string; role?: string; limit?: number; offset?: number } = {}): UserRecord[] {
+    const where: string[] = [];
+    const params: any[] = [];
+    if (filter.status) { where.push('status = ?'); params.push(filter.status); }
+    if (filter.role) { where.push('role = ?'); params.push(filter.role); }
+    const sql = `SELECT * FROM users ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at, user_id LIMIT ? OFFSET ?`;
+    return (this.db.prepare(sql).all(...params, filter.limit ?? 100, filter.offset ?? 0) as any[]).map(rowToUser);
+  }
+
+  count(filter: { status?: string; role?: string } = {}): number {
+    const where: string[] = [];
+    const params: any[] = [];
+    if (filter.status) { where.push('status = ?'); params.push(filter.status); }
+    if (filter.role) { where.push('role = ?'); params.push(filter.role); }
+    const r = this.db.prepare(`SELECT COUNT(*) AS c FROM users ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).get(...params) as { c: number };
+    return r.c;
+  }
+
+  delete(userId: string): void {
+    this.db.prepare('DELETE FROM users WHERE user_id = ?').run(userId);
+  }
+}
+
+export interface SessionRecord {
+  id: number;
+  userId: string;
+  questionId: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationMs: number;
+  source: string;
+  createdAt: string;
+}
+
+function rowToSession(r: any): SessionRecord {
+  return { id: r.id, userId: r.user_id, questionId: r.question_id, startedAt: r.started_at, endedAt: r.ended_at, durationMs: r.duration_ms, source: r.source, createdAt: r.created_at };
+}
+
+export class LearningSessionRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(s: { userId: string; questionId: string | null; startedAt: string; source: string; createdAt: string }): number {
+    const info = this.db.prepare('INSERT INTO learning_session (user_id, question_id, started_at, source, created_at) VALUES (?,?,?,?,?)').run(
+      s.userId, s.questionId, s.startedAt, s.source, s.createdAt,
+    );
+    return Number(info.lastInsertRowid);
+  }
+
+  get(id: number): SessionRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM learning_session WHERE id = ?').get(id) as any;
+    return r ? rowToSession(r) : undefined;
+  }
+
+  openSessions(userId: string): SessionRecord[] {
+    return (this.db.prepare('SELECT * FROM learning_session WHERE user_id = ? AND ended_at IS NULL').all(userId) as any[]).map(rowToSession);
+  }
+
+  end(id: number, endedAt: string, durationMs: number): void {
+    this.db.prepare('UPDATE learning_session SET ended_at = ?, duration_ms = ? WHERE id = ?').run(endedAt, durationMs, id);
+  }
+
+  byUser(userId: string, limit = 20): SessionRecord[] {
+    return (this.db.prepare('SELECT * FROM learning_session WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit) as any[]).map(rowToSession);
+  }
+
+  all(): SessionRecord[] {
+    return (this.db.prepare('SELECT * FROM learning_session').all() as any[]).map(rowToSession);
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM learning_session WHERE user_id = ?').run(userId);
+  }
+}

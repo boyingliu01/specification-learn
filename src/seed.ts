@@ -74,3 +74,48 @@ export function seedQuestions(questionService: QuestionService, actor: string): 
   }
   return { imported, skipped, ids };
 }
+
+
+/** Bulk seed: 60 questions (docs/02 style), all draft, must_know >= 10. */
+export function buildBulkSeed(): Record<string, unknown>[] {
+  const dims = ['审批流程', '数据安全', '发布流程', '客户沟通', '运维值班', '代码评审'];
+  const items: Record<string, unknown>[] = [];
+  for (let i = 1; i <= 60; i += 1) {
+    const dim = dims[(i - 1) % dims.length]!;
+    const kind = i % 4;
+    const mustKnow = i <= 10;
+    if (kind === 0) {
+      items.push({
+        id: `seed-bulk-${i}`, type: 'scenario', must_know: mustKnow, dimension: dim, difficulty: 2,
+        prompt: `【场景 ${i}】在「${dim}」场景下，客户要求跳过标准流程并当天交付。你下一步最应该做什么？`,
+        options: ['A: 直接跳过流程，客户优先', 'B: 走标准流程，同时说明风险并给出加急通道', 'C: 让同事代走流程，自己先交付', 'D: 直接拒绝并让客户找领导'],
+        answer: 'B', explanation: `流程的目的是风险控制，不是障碍；应走流程并给出可预期的加急路径（依据《${dim}规范》）。`,
+        source: `《${dim}规范》§2 故障案例 #${i}`, tags: [dim, '流程'],
+      });
+    } else if (kind === 1) {
+      items.push({
+        id: `seed-bulk-${i}`, type: 'truefalse', must_know: mustKnow, dimension: dim, difficulty: 1,
+        prompt: `【判断 ${i}】在「${dim}」场景中，只要客户口头同意，就可以跳过审批。`,
+        options: ['正确', '错误'], answer: '错误',
+        explanation: `口头同意不能替代流程审批；审批是风险控制与可追溯的要求（依据《${dim}规范》）。`,
+        source: `《${dim}规范》§3 条款 #${i}`, tags: [dim, '判断'],
+      });
+    } else if (kind === 2) {
+      items.push({
+        id: `seed-bulk-${i}`, type: 'ordering', must_know: mustKnow, dimension: dim, difficulty: 2,
+        prompt: `【排序 ${i}】把「${dim}」的标准步骤排序：`,
+        items: ['提交申请', '评审确认', '执行变更', '复核归档'], answer: ['提交申请', '评审确认', '执行变更', '复核归档'],
+        explanation: '先申请再评审，执行后复核归档，顺序不可颠倒。', source: `《${dim}规范》§1 流程 #${i}`, tags: [dim, '排序'],
+      });
+    } else {
+      items.push({
+        id: `seed-bulk-${i}`, type: 'feynman', must_know: mustKnow, dimension: dim, difficulty: 2,
+        prompt: `【复述 ${i}】请用你自己的话，向新同事解释「${dim}」的核心要求。`,
+        rubric: [`说明「${dim}」的目的`, '提到关键流程步骤', '提到风险与例外处理'],
+        time_limit_sec: 60, answer: '(复述题不判分)', explanation: '费曼复述题由人工抽检。',
+        source: `《${dim}规范》§3.2`, tags: [dim, '表达'],
+      });
+    }
+  }
+  return items;
+}

@@ -58,3 +58,34 @@ describe('feynman (v2)', () => {
     expect(today.json().questions.some((q: any) => q.type === 'feynman')).toBe(false);
   });
 });
+
+describe('feynman assist (v5)', () => {
+  it('heuristic covers/missing/ownWords and assist does not change status', async () => {
+    const ctx = setupTestApp('2026-12-27T01:00:00.000Z');
+    await inject(ctx, { method: 'POST', url: '/api/questions', user: 'admin', role: 'admin', body: { id: 'fa-1', type: 'feynman', dimension: '审批流程', difficulty: 2, prompt: '复述变更审批', answer: 'x', explanation: 'e', source: 's', rubric: ['风险控制', '加急通道', '回滚可追溯'], time_limit_sec: 60 } });
+    await inject(ctx, { method: 'POST', url: '/api/questions/fa-1/publish', user: 'admin', role: 'admin' });
+    const sub = await inject(ctx, { method: 'POST', url: '/api/feynman/submissions', user: 'u1', role: 'learner', body: { user_id: 'u1', question_id: 'fa-1', answer_text: '因为审批是风险控制的一部分，紧急时也可以走加急通道，并且能回滚可追溯。' } });
+    const id = sub.json().id;
+    const assist = await inject(ctx, { method: 'POST', url: `/api/feynman/submissions/${id}/assist`, user: 'admin', role: 'admin' });
+    expect(assist.statusCode).toBe(200);
+    const a = assist.json().assist;
+    expect(a.mode).toBe('heuristic');
+    expect(a.coversPoints.length).toBeGreaterThanOrEqual(2);
+    expect(Array.isArray(a.missing)).toBe(true);
+    expect(typeof a.isOwnWords).toBe('boolean');
+    // status unchanged
+    const after = await inject(ctx, { method: 'GET', url: `/api/feynman/submissions/${id}`, user: 'u1', role: 'learner' });
+    expect(after.json().status).toBe('pending');
+    // sanitize: oversize note truncated
+    const { sanitizeAssist } = await import('../src/services/feynman-reviewer.js');
+    const clean = sanitizeAssist({ coversPoints: ['a'.repeat(200)], missing: [], isOwnWords: true, note: 'n'.repeat(900) });
+    expect(clean.note.length).toBe(500);
+    expect(clean.coversPoints).toEqual([]);
+    const { LlmReviewer, HeuristicReviewer } = await import('../src/services/feynman-reviewer.js');
+    const failingFetch = (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch;
+    const reviewer = new LlmReviewer({ ...ctx.app ? {} : {}, llmEndpoint: 'https://llm.example/v1', llmFetch: failingFetch } as any, new HeuristicReviewer());
+    const res = await reviewer.check('审批是风险控制，也有加急通道。', ['风险控制', '加急通道']);
+    expect(res.mode).toBe('heuristic');
+    await ctx.close();
+  });
+});
