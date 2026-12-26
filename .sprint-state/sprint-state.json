@@ -1,0 +1,49 @@
+{
+  "_schema_version": 1,
+  "evidence_schema_version": 2,
+  "id": "sprint-20261226-62",
+  "task_description": "规范学习助手 v3（待确认范围）：候选——遗忘曲线/薄弱点学习报告与月度报告、题目反馈与质量复审流、费曼语音/LLM 辅助抽检、钉钉 OAuth 登录与用户注册映射、题库种子导入与试点上线、审计与可观测性强化",
+  "phase": 3,
+  "status": "in_progress",
+  "started_at": "2026-12-26T13:42:37.206Z",
+  "phase_history": [
+    {
+      "phase": 1,
+      "name": "PREP",
+      "status": "completed",
+      "started_at": "2026-12-26T13:42:37.206Z",
+      "completed_at": "2026-12-26T13:42:41.512Z",
+      "duration_seconds": 4
+    },
+    {
+      "phase": 2,
+      "phase_name": "DESIGN",
+      "status": "completed",
+      "started_at": "2026-12-26T13:43:11.407Z",
+      "completed_at": "2026-12-26T13:50:43.869Z",
+      "duration_seconds": 452
+    },
+    {
+      "phase": 3,
+      "phase_name": "BUILD",
+      "status": "in_progress",
+      "started_at": "2026-12-26T13:50:46.489Z"
+    }
+  ],
+  "isolation": {
+    "worktree_path": "/home/bull/projects/specification-learn/.worktrees/sprint/sprint-2026-12-26-03",
+    "branch": "sprint/2026-12-26-03"
+  },
+  "outputs": {
+    "worktree": ".worktrees/sprint/sprint-2026-12-26-03",
+    "branch": "sprint/2026-12-26-03",
+    "level": "标准",
+    "status": "paused_for_scope",
+    "design": "docs/plans/2026-12-26-learn-service-v3-design.md",
+    "specification": ".sprint-state/phase-outputs/specification.yaml",
+    "slices": ".sprint-state/phase-outputs/slices-manifest.json",
+    "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
+    "delphi_verdict": "APPROVED"
+  },
+  "metrics": {}
+}

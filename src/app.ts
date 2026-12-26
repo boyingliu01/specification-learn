@@ -13,6 +13,7 @@ import { StatsService } from './services/stats-service.js';
 import { RecheckService } from './services/recheck-service.js';
 import { NotificationService } from './services/notification-service.js';
 import { FeynmanService } from './services/feynman-service.js';
+import { ReportService } from './services/report-service.js';
 import { Scheduler, type RunResult } from './scheduler/scheduler.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
@@ -69,6 +70,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const recheckService = new RecheckService(rechecks, questions, audit, config.clock);
   const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
+  const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, deleted, audit, config });
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
     schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
@@ -223,14 +225,14 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(404).send({ error: '题目不存在' });
     }
-    const limit = 5;
+    const limit = config.limits.maxAnswersPerQuestionPerDay;
     if (!practiceService.isInTodayQueue(targetUser, questionId, limit)) {
       idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(403).send({ error: '该题不在当前队列中' });
     }
     const result = practiceService.attempt({
       userId: targetUser, questionId, answer: (body.answer as string | string[] | undefined) ?? '',
-      latencyMs: typeof body.latency_ms === 'number' ? body.latency_ms : 0,
+      latencyMs: Number.isInteger(body.latency_ms) && (body.latency_ms as number) >= 0 && (body.latency_ms as number) <= 600000 ? (body.latency_ms as number) : 0,
       source: typeof body.source === 'string' ? body.source : 'micro', limit,
     });
     if (!result.ok) {
@@ -311,6 +313,30 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const restored = deleted.restore(user_id);
     audit.append(request.identity!.userId, 'user.data.restore', user_id, { restored }, config.clock.now().toISOString());
     return { restored };
+  });
+
+  // ---------- Reports (v3) ----------
+  app.get('/api/stats/forgetting-curve', { preHandler: requireRole(['admin']) }, async (request) => {
+    const q = request.query as { from?: string; to?: string };
+    return reportService.forgettingCurve({ from: q.from, to: q.to });
+  });
+  app.get('/api/stats/weaknesses', { preHandler: requireRole(['admin']) }, async (request) => {
+    const q = request.query as { limit?: string };
+    return reportService.weaknesses({ limit: q.limit === undefined ? undefined : Number(q.limit) });
+  });
+  app.get('/api/stats/report', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const q = request.query as { month?: string; format?: string };
+    const out = reportService.orgReport(q.month, q.format ?? 'json', request.identity!.userId);
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    if (q.format === 'csv') return reply.type('text/csv; charset=utf-8').send(out.value);
+    return out.value;
+  });
+  app.get('/api/users/:user_id/report', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const q = request.query as { from?: string; to?: string };
+    const out = reportService.personalReport(user_id, { from: q.from, to: q.to });
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return out.value;
   });
 
   // ---------- Stats ----------

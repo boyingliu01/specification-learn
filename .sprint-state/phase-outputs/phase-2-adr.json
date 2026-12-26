@@ -1,0 +1,1 @@
+{"decision":"recorded","adr":"docs/adr/0003-v3-reports-and-privacy-contract.md","reason":"v3 新增学习报告/遗忘曲线/薄弱点的隐私门槛与聚合口径契约（k 固定服务端、distinct users 样本、CSV 导出审计与注入转义、无 latency 时长指标），属于难以回退的对外的统计契约"}

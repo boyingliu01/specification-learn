@@ -464,6 +464,10 @@ export class FeynmanRepository {
     return (this.db.prepare("SELECT * FROM feynman_submission WHERE sampled = 1 AND status = 'pending' ORDER BY id LIMIT ?").all(limit) as any[]).map(rowToFeynman);
   }
 
+  all(): FeynmanSubmission[] {
+    return (this.db.prepare('SELECT * FROM feynman_submission ORDER BY id').all() as any[]).map(rowToFeynman);
+  }
+
   byUser(userId: string): FeynmanSubmission[] {
     return (this.db.prepare('SELECT * FROM feynman_submission WHERE user_id = ? ORDER BY id DESC').all(userId) as any[]).map(rowToFeynman);
   }
