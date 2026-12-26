@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- 遗忘曲线 `GET /api/stats/forgetting-curve`（same-day/1-7d/8-30d/31-90d/>90d 桶，firstAttemptRate）
+- 薄弱点 `GET /api/stats/weaknesses`（维度/题 wrongRate 排序，distinct users≥k，forgottenMustKnow 计数）
+- 个人学习报告 `GET /api/users/:user_id/report`（from/to 默认 30 业务日、维度/薄弱点/曲线/mustKnow/memory/feynman）
+- 组织月度报告 `GET /api/stats/report?month=&format=json|csv`（weekly 周触达、must_know、hardest、CSV 导出）
+- 隐私：k 固定服务端 aggregateMinUsers=5（请求参数忽略）；attemptsPerActiveUser 小样本 null+suppressed
+- CSV 公式注入转义 + UTF-8 BOM + audit report.export；日期窗口 ≤400 天
+
+### Fixed
+- app.ts attempts 队列 limit 改读 config；latency_ms 仅接受整数 0–600000
+- forgetting-curve 非法 from/to 返回 400（不静默全量）
 ## [0.2.0] - 2026-12-26
 
 ### Added

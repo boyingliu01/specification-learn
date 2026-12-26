@@ -1,0 +1,8 @@
+{
+  "slices": [
+    {"id": "S301", "title": "domain/report.ts 纯函数（forgettingCurve/weaknesses/periodStats/weeklyTouch/reportCsv）", "requirements": ["REQ-301", "REQ-302", "REQ-304"], "depends_on": [], "tests": ["AC-301", "AC-302", "AC-304"]},
+    {"id": "S302", "title": "report-service.ts + 4 路由 + 授权矩阵", "requirements": ["REQ-303", "REQ-304", "REQ-305"], "depends_on": ["S301"], "tests": ["AC-303", "AC-304", "AC-305"]},
+    {"id": "S303", "title": "CSV 导出（公式转义/BOM/审计）", "requirements": ["REQ-304"], "depends_on": ["S301"], "tests": ["AC-304"]},
+    {"id": "S304", "title": "加固：attempts limit 读配置、latency_ms 校验", "requirements": ["REQ-306"], "depends_on": [], "tests": ["AC-306"]}
+  ]
+}
