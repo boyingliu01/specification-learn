@@ -25,7 +25,6 @@ declare module 'fastify' {
 }
 
 const PUBLIC_ROUTES = new Set(['GET /api/health']);
-const AUTH_EXEMPT = new Set(['GET /api/health']);
 
 export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
   const config: AppConfig = { ...envConfig(), ...deps.config };

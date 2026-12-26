@@ -1,3 +1,5 @@
+/** Pure SM-2 scheduling model (ladder-based, see design §5). */
+
 export interface MemoryState {
   userId: string;
   questionId: string;
@@ -39,39 +41,39 @@ export interface Sm2Result {
   passed: boolean;
 }
 
+/** Next interval (days) for a correct answer given the new streak and current interval. */
+export function nextInterval(streak: number, currentInterval: number): number {
+  const ladder = streak <= STREAK_LADDER.length ? STREAK_LADDER[streak - 1]! : Math.round(currentInterval * 1.5);
+  return Math.min(MAX_INTERVAL_DAYS, Math.max(1, ladder));
+}
+
+export function clampEase(ease: number, delta: number): number {
+  return Math.min(MAX_EASE, Math.max(MIN_EASE, ease + delta));
+}
+
 /**
- * Apply SM-2 scheduling for one review.
- * - correct: streak+1; base interval from ladder ([1,3,7,14,30,90] for streak 1..6, then prev*1.5 capped 365);
- *   interval = round(base * ease / 2.5); ease = min(3.0, ease+0.1); passed = true
- * - wrong: streak=0, interval=3 days, ease = max(1.3, ease-0.2), passed = false (revoked if forgotten)
+ * Apply SM-2 scheduling for one review (design §5):
+ * correct → streak+1, interval from ladder (streak>6: prev*1.5 capped 365), ease+0.1, passed=true
+ * wrong   → streak=0, interval=3 days, ease-0.2, passed=false
  */
 export function applySm2(current: MemoryState, correct: boolean, now: Date): Sm2Result {
-  if (correct) {
-    const streak = current.streak + 1;
-    const easeBase = Math.min(MAX_EASE, current.ease + 0.1);
-    const ease = easeBase;
-    let intervalDays: number;
-    if (streak <= STREAK_LADDER.length) {
-      intervalDays = STREAK_LADDER[streak - 1]!;
-    } else {
-      intervalDays = Math.max(1, Math.round(current.intervalDays * 1.5));
-    }
-    intervalDays = Math.min(MAX_INTERVAL_DAYS, intervalDays);
+  if (!correct) {
     return {
-      ease,
-      intervalDays,
-      dueAt: addDays(now, intervalDays).toISOString(),
-      streak,
-      passed: true,
+      ease: clampEase(current.ease, -0.2),
+      intervalDays: WRONG_RETRY_DAYS,
+      dueAt: addDays(now, WRONG_RETRY_DAYS).toISOString(),
+      streak: 0,
+      passed: false,
     };
   }
-  const ease = Math.max(MIN_EASE, current.ease - 0.2);
+  const streak = current.streak + 1;
+  const intervalDays = nextInterval(streak, current.intervalDays);
   return {
-    ease,
-    intervalDays: WRONG_RETRY_DAYS,
-    dueAt: addDays(now, WRONG_RETRY_DAYS).toISOString(),
-    streak: 0,
-    passed: false,
+    ease: clampEase(current.ease, 0.1),
+    intervalDays,
+    dueAt: addDays(now, intervalDays).toISOString(),
+    streak,
+    passed: true,
   };
 }
 
