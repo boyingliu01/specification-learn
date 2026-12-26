@@ -1,8 +1,0 @@
-{
-  "change_type": "新增功能（绿地后端服务）",
-  "metrics": { "ref_count": 0, "cross_module_count": 0, "circular_dep": false, "public_api_count": 0, "test_file_count": 0 },
-  "estimated_level": "标准",
-  "recommended_flow": "完整 Sprint Flow (6 phases), 3 专家 Delphi ≥90%",
-  "risk_warnings": ["绿地项目：无既有代码，指标不可度量，按方案文档 MVP 范围判定"],
-  "user_decision": "accepted"
-}
