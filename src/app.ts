@@ -359,10 +359,15 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return reply.code(201).send(result.value);
   });
   app.get('/api/questions/feedback/queue', { preHandler: requireRole(['admin']) }, async (request, reply) => {
-    const q = request.query as { status?: string };
-    const result = feedbackService.queue(q.status ?? 'open', true);
+    const q = request.query as { status?: string; limit?: string; offset?: string };
+    const limit = q.limit === undefined ? 500 : Number(q.limit);
+    const offset = q.offset === undefined ? 0 : Number(q.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: 'limit 1-500 / offset >=0' });
+    }
+    const result = feedbackService.queue(q.status ?? 'open', true, limit, offset);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
-    return { queue: result.value };
+    return { queue: result.value, total: feedbackService.queueCount(q.status ?? 'open') };
   });
   app.post('/api/questions/:id/feedback/resolve', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -387,9 +392,8 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     if (q.limit !== undefined && (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 500)) {
       return reply.code(400).send({ error: 'limit 应为 1-500 的整数' });
     }
-    const entries = audit.list(rawLimit);
-    const filtered = q.action ? entries.filter((e) => e.action === q.action) : entries;
-    return { entries: filtered };
+    const entries = audit.list(rawLimit, q.action);
+    return { entries };
   });
 
   // ---------- Recheck (v1 manual) ----------

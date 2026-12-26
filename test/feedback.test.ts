@@ -117,3 +117,31 @@ describe('question feedback (v4)', () => {
     expect(r.json().entries.every((e: any) => e.action === 'question.create')).toBe(true);
   });
 });
+
+describe('walkthrough fixes (v4)', () => {
+  it('audit action filter applied in SQL before limit; limit validation', async () => {
+    const ctx = setupTestApp();
+    // create many audit entries then filter
+    for (let i = 0; i < 5; i += 1) {
+      await inject(ctx, { method: 'POST', url: '/api/questions', user: 'admin', role: 'admin', body: { id: `a-${i}`, type: 'single', dimension: 'x', difficulty: 1, prompt: 'p', answer: 'A', explanation: 'e', source: 's' } });
+    }
+    const r = await inject(ctx, { method: 'GET', url: '/api/admin/audit?action=question.create&limit=2', user: 'admin', role: 'admin' });
+    expect(r.json().entries.length).toBe(2);
+    expect(r.json().entries.every((e: any) => e.action === 'question.create')).toBe(true);
+    await ctx.close();
+  });
+
+  it('feedback queue supports limit/offset and total', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'fq-1' });
+    await inject(ctx, { method: 'POST', url: '/api/questions/fq-1/feedback', user: 'u1', role: 'learner', body: { reason: 'typo' } });
+    await inject(ctx, { method: 'POST', url: '/api/questions/fq-1/feedback', user: 'u2', role: 'learner', body: { reason: 'other' } });
+    const r = await inject(ctx, { method: 'GET', url: '/api/questions/feedback/queue?limit=1&offset=0', user: 'admin', role: 'admin' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().queue[0].feedback.length).toBeLessThanOrEqual(1);
+    expect(r.json().total).toBe(2);
+    const bad = await inject(ctx, { method: 'GET', url: '/api/questions/feedback/queue?limit=9999', user: 'admin', role: 'admin' });
+    expect(bad.statusCode).toBe(400);
+    await ctx.close();
+  });
+});

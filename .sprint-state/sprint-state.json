@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261226-13",
   "task_description": "规范学习助手 v4：v3 BACKLOG 收敛 + 题目反馈复审流 + 题库种子（故障案例必考题）+ 报告健壮性（周触达/mustKnow k 下限、删除口径统一、分桶业务日、跨用户读审计）",
-  "phase": 3,
+  "phase": 4,
   "status": "in_progress",
   "started_at": "2026-12-26T14:05:10.286Z",
   "phase_history": [
@@ -28,6 +28,12 @@
       "phase_name": "BUILD",
       "status": "in_progress",
       "started_at": "2026-12-26T14:26:33.195Z"
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "in_progress",
+      "started_at": "2026-12-26T14:32:41.734Z"
     }
   ],
   "isolation": {

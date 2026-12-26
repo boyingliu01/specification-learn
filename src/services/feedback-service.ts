@@ -55,9 +55,13 @@ export class FeedbackService {
     return { ok: true, value: feedback.get(id)! };
   }
 
-  queue(status: string, isAdmin: boolean): FeedbackResult<FeedbackQueueItem[]> {
+  queueCount(status: string): number {
+    return this.deps.feedback.countByStatus(status);
+  }
+
+  queue(status: string, isAdmin: boolean, limit = 500, offset = 0): FeedbackResult<FeedbackQueueItem[]> {
     if (status !== 'open' && status !== 'resolved') return { ok: false, status: 400, error: 'status 非法' };
-    const rows = this.deps.feedback.queue(status, 500);
+    const rows = this.deps.feedback.queue(status, limit, offset);
     const byQ = new Map<string, FeedbackQueueItem>();
     for (const r of rows) {
       const item = byQ.get(r.questionId) ?? { question_id: r.questionId, open_count: 0, reasons: {}, recent_at: r.createdAt, feedback: [] };
@@ -85,11 +89,12 @@ export class FeedbackService {
       return { ok: false, status: 409, error: '仅已发布题目可退役/修订' };
     }
     const nowIso = config.clock.now().toISOString();
-    if (action === 'retire' || action === 'revise') {
-      questions.setStatus(questionId, 'retired', actor, nowIso);
-    }
-    const n = feedback.resolveAllOpen(questionId, action, noteText, actor, nowIso);
-    audit.append(actor, 'question.feedback.resolve', questionId, { action, note: noteText, resolved: n }, nowIso);
+    const n = feedback.transaction(() => {
+      if (action === 'retire' || action === 'revise') questions.setStatus(questionId, 'retired', actor, nowIso);
+      const changed = feedback.resolveAllOpen(questionId, action, noteText, actor, nowIso);
+      audit.append(actor, 'question.feedback.resolve', questionId, { action, note: noteText, resolved: changed }, nowIso);
+      return changed;
+    });
     return { ok: true, value: { question_id: questionId, action, resolved: n, status: action === 'dismiss' ? q.status : 'retired' } };
   }
 }

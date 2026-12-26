@@ -221,8 +221,11 @@ export class AuditRepository {
     );
   }
 
-  list(limit = 100): { id: number; actor: string; action: string; target: string; detail: unknown; createdAt: string }[] {
-    return (this.db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => ({
+  list(limit = 100, action?: string): { id: number; actor: string; action: string; target: string; detail: unknown; createdAt: string }[] {
+    const rows = action
+      ? this.db.prepare('SELECT * FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT ?').all(action, limit)
+      : this.db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit);
+    return (rows as any[]).map((r) => ({
       id: r.id, actor: r.actor, action: r.action, target: r.target,
       detail: r.detail ? JSON.parse(r.detail) : null, createdAt: r.created_at,
     }));
@@ -735,8 +738,13 @@ export class FeedbackRepository {
     return (this.db.prepare("SELECT * FROM question_feedback WHERE question_id = ? AND status = 'open' ORDER BY id").all(questionId) as any[]).map(rowToFeedback);
   }
 
-  queue(status: 'open' | 'resolved', limit = 100): FeedbackRecord[] {
-    return (this.db.prepare('SELECT * FROM question_feedback WHERE status = ? ORDER BY id DESC LIMIT ?').all(status, limit) as any[]).map(rowToFeedback);
+  queue(status: 'open' | 'resolved', limit = 100, offset = 0): FeedbackRecord[] {
+    return (this.db.prepare('SELECT * FROM question_feedback WHERE status = ? ORDER BY id DESC LIMIT ? OFFSET ?').all(status, limit, offset) as any[]).map(rowToFeedback);
+  }
+
+  countByStatus(status: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM question_feedback WHERE status = ?').get(status) as { c: number };
+    return r.c;
   }
 
   resolve(id: number, resolution: string, note: string | null, resolvedBy: string, at: string): void {
@@ -750,6 +758,11 @@ export class FeedbackRepository {
 
   deleteByQuestion(questionId: string): void {
     this.db.prepare('DELETE FROM question_feedback WHERE question_id = ?').run(questionId);
+  }
+
+  /** Run a function atomically (SQLite transaction). */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
   }
 
   deleteByUser(userId: string): void {
