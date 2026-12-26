@@ -200,3 +200,39 @@ describe('business day boundary (APP_TIMEZONE)', () => {
     await ctx.close();
   });
 });
+
+describe('walkthrough fixes (v3)', () => {
+  it('forgetting-curve rejects invalid ranges with 400', async () => {
+    const ctx = setupTestApp();
+    const bad = await inject(ctx, { method: 'GET', url: '/api/stats/forgetting-curve?from=2026-12-30&to=2026-12-01', user: 'admin', role: 'admin' });
+    expect(bad.statusCode).toBe(400);
+    const long = await inject(ctx, { method: 'GET', url: '/api/stats/forgetting-curve?from=2025-01-01&to=2026-12-26', user: 'admin', role: 'admin' });
+    expect(long.statusCode).toBe(400);
+    await ctx.close();
+  });
+
+  it('curve bucket requires attempts >= k too', async () => {
+    // 5 distinct users each with 1 repeat attempt in same bucket: attempts=5 >= k ok;
+    // 3 users with repeats -> bucket has 3 users < 5 -> omitted
+    const rows = [
+      { userId: 'u1', questionId: 'q1', correct: true, createdAt: '2026-11-01T00:00:00.000Z' },
+      { userId: 'u1', questionId: 'q1', correct: true, createdAt: '2026-11-03T00:00:00.000Z' },
+      { userId: 'u2', questionId: 'q1', correct: true, createdAt: '2026-11-01T00:00:00.000Z' },
+      { userId: 'u2', questionId: 'q1', correct: true, createdAt: '2026-11-03T00:00:00.000Z' },
+    ];
+    expect(forgettingCurve(rows, 5).buckets).toEqual([]);
+  });
+
+  it('csv contains dimension attempts/correctRate and questions', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'q-c', must_know: true, dimension: '数据安全' });
+    for (const u of ['u1', 'u2', 'u3', 'u4', 'u5']) {
+      await inject(ctx, { method: 'POST', url: '/api/practice/attempts', user: u, role: 'learner', body: { user_id: u, question_id: 'q-c', answer: 'A' }, headers: { 'idempotency-key': `c-${u}` } });
+    }
+    const csv = await inject(ctx, { method: 'GET', url: '/api/stats/report?month=2026-12&format=csv', user: 'admin', role: 'admin' });
+    expect(csv.body).toContain('数据安全,correctRate');
+    expect(csv.body).toContain('数据安全,attempts');
+    expect(csv.body).toContain('q-c,wrongRate');
+    await ctx.close();
+  });
+});

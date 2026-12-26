@@ -80,7 +80,7 @@ export function forgettingCurve(attempts: AttemptLite[], minUsers: number): Forg
   for (const label of CURVE_LABELS) {
     const b = buckets.get(label);
     if (!b) continue;
-    if (b.users.size < minUsers) continue;
+    if (b.users.size < minUsers || b.attempts < minUsers) continue;
     out.push({ label, attempts: b.attempts, correctRate: rate(b.correct, b.attempts), users: b.users.size });
   }
   const firstCorrect = [...firsts.values()].filter(Boolean).length;

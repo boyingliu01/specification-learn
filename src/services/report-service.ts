@@ -80,21 +80,23 @@ export class ReportService {
 
   forgettingCurve(query: { from?: string; to?: string }) {
     const k = this.deps.config.limits.aggregateMinUsers;
+    const { from, to, error } = this.resolveRange(query.from, query.to);
+    if (error) return { ok: false as const, status: 400, error };
     let attempts = this.attemptLite();
-    const { from, to } = this.resolveRange(query.from, query.to);
     if (from && to) {
       attempts = attempts.filter((a) => {
         const d = this.dateOf(a.createdAt);
         return d >= from && d <= to;
       });
     }
-    return forgettingCurve(attempts, k);
+    return { ok: true as const, value: forgettingCurve(attempts, k) };
   }
 
   weaknesses(query: { limit?: number }) {
     const k = this.deps.config.limits.aggregateMinUsers;
-    const limit = Math.min(50, Math.max(1, query.limit ?? 10));
-    return weaknesses(this.attemptLite(), this.questionLite(), this.memoryLite(), k, limit);
+    const rawLimit = query.limit;
+    const limit = Number.isInteger(rawLimit) && rawLimit! > 0 ? Math.min(50, Math.max(1, rawLimit!)) : 10;
+    return { ...weaknesses(this.attemptLite(), this.questionLite(), this.memoryLite(), k, limit), k };
   }
 
   personalReport(userId: string, query: { from?: string; to?: string }) {
@@ -256,10 +258,21 @@ export class ReportService {
         { key1: 'attempts', key2: '', value: report.attempts },
         { key1: 'correctRate', key2: '', value: report.correctRate },
         { key1: 'activeUsers', key2: '', value: report.activeUsers },
+        { key1: 'totalUsers', key2: '', value: report.totalUsers },
         { key1: 'attemptsPerActiveUser', key2: '', value: report.attemptsPerActiveUser ?? '' },
+        { key1: 'suppressed', key2: '', value: report.suppressed },
       ] },
       { section: 'weekly', rows: weekly.map((x) => ({ key1: x.week, key2: 'active', value: x.active })).concat(weekly.map((x) => ({ key1: x.week, key2: 'touchRate', value: x.touchRate }))) },
-      { section: 'dimension', rows: report.dimensions.map((d) => ({ key1: d.dimension, key2: 'wrongRate', value: d.wrongRate })) },
+      { section: 'dimension', rows: report.dimensions.flatMap((d) => [
+        { key1: d.dimension, key2: 'attempts', value: d.attempts },
+        { key1: d.dimension, key2: 'correctRate', value: d.correctRate },
+        { key1: d.dimension, key2: 'wrongRate', value: d.wrongRate },
+        { key1: d.dimension, key2: 'users', value: d.users },
+      ]) },
+      { section: 'question', rows: report.hardest.flatMap((q) => [
+        { key1: q.questionId, key2: 'attempts', value: q.attempts },
+        { key1: q.questionId, key2: 'wrongRate', value: q.wrongRate },
+      ]) },
       { section: 'must_know', rows: [
         { key1: 'total', key2: '', value: report.mustKnow.total },
         { key1: 'covered', key2: '', value: report.mustKnow.covered },

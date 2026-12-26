@@ -316,9 +316,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   // ---------- Reports (v3) ----------
-  app.get('/api/stats/forgetting-curve', { preHandler: requireRole(['admin']) }, async (request) => {
+  app.get('/api/stats/forgetting-curve', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const q = request.query as { from?: string; to?: string };
-    return reportService.forgettingCurve({ from: q.from, to: q.to });
+    const out = reportService.forgettingCurve({ from: q.from, to: q.to });
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return out.value;
   });
   app.get('/api/stats/weaknesses', { preHandler: requireRole(['admin']) }, async (request) => {
     const q = request.query as { limit?: string };
