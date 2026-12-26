@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261226-32",
   "task_description": "规范学习助手 v5：钉钉身份映射与用户注册（OAuth unionId→用户）+ 学习成本真实时长采集（替换 latency 指示器）+ 抽考作答判定与 exam_draw 联动 + 费曼 LLM 辅助检查（不判分）+ 题库批量种子 60 题（docs/02）",
-  "phase": 4,
+  "phase": 5,
   "status": "in_progress",
   "started_at": "2026-12-26T16:25:22.637Z",
   "phase_history": [
@@ -26,14 +26,24 @@
     {
       "phase": 3,
       "phase_name": "BUILD",
-      "status": "in_progress",
-      "started_at": "2026-12-26T16:44:23.214Z"
+      "status": "completed",
+      "started_at": "2026-12-26T16:44:23.214Z",
+      "completed_at": "2026-12-26T16:57:31.654Z",
+      "duration_seconds": 788
     },
     {
       "phase": 4,
       "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-26T16:54:18.802Z",
+      "completed_at": "2026-12-26T16:57:31.919Z",
+      "duration_seconds": 193
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
       "status": "in_progress",
-      "started_at": "2026-12-26T16:54:18.802Z"
+      "started_at": "2026-12-26T16:57:46.661Z"
     }
   ],
   "isolation": {
@@ -48,7 +58,13 @@
     "specification": ".sprint-state/phase-outputs/specification.yaml",
     "slices": ".sprint-state/phase-outputs/slices-manifest.json",
     "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
-    "delphi_verdict": "APPROVED"
+    "delphi_verdict": "APPROVED",
+    "implementation": "src/",
+    "tests": "test/",
+    "coverage": "92.4%",
+    "review_report": ".sprint-state/phase-outputs/review-report.md",
+    "alignment": ".sprint-state/phase-outputs/test-alignment-report.json",
+    "feedback_log": ".sprint-state/phase-outputs/feedback-log.md"
   },
   "metrics": {}
 }

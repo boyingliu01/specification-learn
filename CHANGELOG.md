@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0] - 2026-12-27
+
+### Added
+- 用户注册与身份解析：users 表 + POST /api/users/register、GET /api/users、GET /api/users/:id、PUT /api/users/:id/role、POST /api/users/:id/disable|enable、POST /api/auth/resolve
+- 身份解析执行点：墓碑 403 account_deleted → disabled 403 account_disabled → min(DB role, header role) → BOOTSTRAP_USERS → learner（header 永不提升）
+- 学习时长：learning_session 表 + POST /api/practice/sessions（单活跃、30 分钟上限）+ POST /api/practice/sessions/:id/end（本人、幂等）+ GET sessions；报告 learningMinutesPerWeek
+- 抽考判定：POST /api/recheck/:id/attempts（绑定 active exam_draw；feynman 不计 judgeable；judgeable=0 → 409+invalid；通过 ceil(0.6*n) → completed + exam_pass；未通过 failed；重复 409）；POST /api/recheck 排除 feynman
+- 费曼 LLM 辅助（不判分）：HeuristicReviewer 默认 + LlmReviewer（LLM_ENDPOINT https、5s 超时、失败回退）+ POST /api/feynman/submissions/:id/assist + assist_json
+- 批量种子：src/seed.ts 60 题（must_know 10、4 题型、draft）+ POST /api/questions/seed?bulk=1
+
+### Fixed
+- 墓碑用户自读/自删仅本人路径放行（防 IDOR）
+- 删除用户级联 users/learning_session
 ## [0.4.0] - 2026-12-26
 
 ### Added
