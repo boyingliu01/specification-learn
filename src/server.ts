@@ -1,4 +1,8 @@
 import { buildApp } from './app.js';
+import { requireSecrets } from './config.js';
+
+// Production startup must have real salts; tests inject them via config overrides.
+requireSecrets();
 
 const { app } = buildApp();
 const host = process.env.HOST ?? '127.0.0.1';

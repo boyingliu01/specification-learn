@@ -89,10 +89,13 @@ export const DEFAULT_FEYNMAN = { reviewSampleRate: 0.1, maxPerQuestionPerDay: 3,
 export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const tz = overrides.timezone ?? process.env.APP_TIMEZONE ?? 'Asia/Shanghai';
   validateTimezone(tz);
-  const hasSalt = overrides.auditSalt !== undefined && overrides.tombstoneSalt !== undefined;
-  const secrets = hasSalt
-    ? { auditSalt: String(overrides.auditSalt), tombstoneSalt: String(overrides.tombstoneSalt) }
-    : requireSecrets();
+  // Builders may construct config without env secrets (tests inject salts through overrides).
+  // Production startup enforces real salts via requireSecrets() in server.ts.
+  const allowInsecure = process.env.ALLOW_INSECURE_SALT === '1';
+  const secrets = {
+    auditSalt: overrides.auditSalt ?? process.env.AUDIT_SALT ?? (allowInsecure ? 'test-audit-salt' : 'dev-audit-salt'),
+    tombstoneSalt: overrides.tombstoneSalt ?? process.env.TOMBSTONE_SALT ?? (allowInsecure ? 'test-tombstone-salt' : 'dev-tombstone-salt'),
+  };
   return {
     clock: { now: () => new Date() },
     dbPath: process.env.DB_PATH ?? './learn.db',
