@@ -170,5 +170,21 @@ export function migrate(db: Db): void {
       finished_at TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_scheduler_task_day ON scheduler_runs(task, local_date);
+    CREATE TABLE IF NOT EXISTS question_feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      comment TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      resolution TEXT,
+      resolution_note TEXT,
+      resolved_by TEXT,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_feedback_open ON question_feedback(question_id, user_id) WHERE status = 'open';
+    CREATE INDEX IF NOT EXISTS idx_feedback_question ON question_feedback(question_id);
+    CREATE INDEX IF NOT EXISTS idx_feedback_status ON question_feedback(status);
   `);
 }

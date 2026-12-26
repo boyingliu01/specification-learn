@@ -1,0 +1,66 @@
+specification:
+  title: 规范学习助手 v4 — 反馈复审流 / 题库种子 / 报告健壮性
+  requirements:
+    - id: REQ-401
+      description: 题目反馈提交 POST /api/questions/:id/feedback [learner/editor/admin]：题目必须 published（否则 404）；reason∈ambiguous|wrong_answer|outdated|typo|other；comment≤500；user_id 只取会话身份（忽略 body/query user_id）；UNIQUE(question_id,user_id) WHERE status='open'（重复 open 提交 200 幂等返回已有）；同用户同题 24h 内 ≥3 条反馈 → 429；提交事务化。
+      priority: critical
+    - id: REQ-402
+      description: 反馈复审队列 GET /api/questions/feedback/queue [admin] ?status=open|resolved（默认 open）：按题聚合（题目 id/反馈数/reasons/最近反馈时间）；resolved_by 仅对 admin 返回。
+      priority: high
+    - id: REQ-403
+      description: 反馈处置 POST /api/questions/:id/feedback/resolve [admin]{action∈retire|revise|dismiss, note?≤500}：顺序 401/403 → 404 题目 → 404 无 open 反馈 → 400 action → 409（retire/revise 且题目非 published）→ 成功；retire/revise 将题目置 retired；写 resolution/resolution_note/resolved_by/resolved_at；写审计 question.feedback.resolve；resolve 不返回 429。
+      priority: critical
+    - id: REQ-404
+      description: 题目删除与用户删除级联：QuestionService.remove 硬删 draft 题时同事务删除该题全部 question_feedback；DELETE /api/users/:id/data 删除该用户全部 question_feedback 行；隐私测试表枚举包含 question_feedback。
+      priority: critical
+    - id: REQ-405
+      description: 内置种子 POST /api/questions/seed [admin]：导入 4 道示例题（scenario must_know / truefalse / ordering / feynman，源自 docs/02）为 draft；已存在跳过；返回 {imported, skipped}；scripts/seed-questions.mjs 转换 docs/02 样例。
+      priority: medium
+    - id: REQ-406
+      description: 报告健壮性：visibleAttempts = attempt 且题目 status='published' 且用户未删除；遗忘曲线 gap 用 businessDate 差、同毫秒按(created_at,id) 稳定排序；weekly[].touchRate 该周 active<k → null+suppressed；mustKnow.passRate 首答样本<k → null+suppressed；coverageRate covered users<k → null+suppressed；个人报告不套 k；weaknesses limit 上限 report.maxWeaknessLimit=50（非法/缺省 10）；admin 读他人个人报告写 report.read 审计（本人读不写）。
+      priority: high
+    - id: REQ-407
+      description: GET /api/admin/audit 支持 ?action=（精确匹配）与 ?limit=（1..500，非法 400，默认 100）。
+      priority: medium
+  acceptance_criteria:
+    - id: AC-401
+      requirement: REQ-401
+      criteria: 提交 201；非 published 404；非法 reason 400；comment>500 400；重复 open 200 同一 id；24h 内第 4 条 429；body user_id 被忽略（用会话身份）；非会话 user 不能代写。
+      test_type: integration
+    - id: AC-402
+      requirement: REQ-402
+      criteria: 非 admin 403；队列按题聚合含 reasons 计数与 recent；?status=resolved 只返回已处置。
+      test_type: integration
+    - id: AC-403
+      requirement: REQ-403
+      criteria: 非 admin 403；无 open 反馈 404；retire 使题目 retired 且反馈 resolved；dismiss 只 resolved；revise 等价 retire；审计 question.feedback.resolve；题目非 published 时 retire 409。
+      test_type: integration
+    - id: AC-404
+      requirement: REQ-404
+      criteria: 硬删 draft 题后该题 feedback 0 行；删除用户后 question_feedback 无明文 user_id（隐私枚举含 question_feedback）。
+      test_type: integration
+    - id: AC-405
+      requirement: REQ-405
+      criteria: seed 首次 imported=4 且全部 draft；再次调用 imported=0 skipped=4；非 admin 403。
+      test_type: integration
+    - id: AC-406
+      requirement: REQ-406
+      criteria: 小样本（<k 用户）时 weekly touchRate / mustKnow passRate 为 null+suppressed；个人报告不 suppressed 且返回数值；retired 题与 deleted 用户从报告排除；曲线 gap 按业务日差（00:30 上海 vs UTC 前一日不同桶）；admin 读他人报告产生 report.read 审计、本人读不产生。
+      test_type: integration
+    - id: AC-407
+      requirement: REQ-407
+      criteria: audit?action=report.read 精确匹配；limit=abc → 400；limit=2 返回 ≤2 条。
+      test_type: integration
+  design_decisions:
+    - id: DD-401
+      decision: 反馈只对 published 题开放，user_id 只取会话
+      rationale: 防枚举未发布题与越权写入
+      alternatives_considered: 允许 draft 反馈（否决）
+    - id: DD-402
+      decision: 报告 visibleAttempts 白名单 status='published'
+      rationale: 与 v3 删除口径一致，避免 retired/draft 题污染报告
+      alternatives_considered: status!='retired'（否决）
+    - id: DD-403
+      decision: 个人视图不套 k，聚合端点套 k；admin 跨用户读审计
+      rationale: 自我视图无再识别风险，聚合必须防反推
+      alternatives_considered: 个人视图也套 k（否决，本人看不到自己数据）

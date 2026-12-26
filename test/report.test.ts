@@ -236,3 +236,56 @@ describe('walkthrough fixes (v3)', () => {
     await ctx.close();
   });
 });
+
+describe('v4 report robustness', () => {
+  it('weekly touchRate and mustKnow suppressed under k; personal report not suppressed', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'mq-1', must_know: true, dimension: '审批流程' });
+    await inject(ctx, { method: 'POST', url: '/api/practice/attempts', user: 'u1', role: 'learner', body: { user_id: 'u1', question_id: 'mq-1', answer: 'B' }, headers: { 'idempotency-key': 'r1' } });
+    const org = await inject(ctx, { method: 'GET', url: '/api/stats/report?month=2026-12', user: 'admin', role: 'admin' });
+    expect(org.json().mustKnow.passRate).toBeNull();
+    expect(org.json().mustKnow.coverageRate).toBeNull();
+    expect(org.json().weekly.every((w: any) => w.suppressed === true)).toBe(true);
+    const own = await inject(ctx, { method: 'GET', url: '/api/users/u1/report?from=2026-12-01&to=2026-12-31', user: 'u1', role: 'learner' });
+    expect(own.json().mustKnow.passed).toBe(1);
+    expect(own.json().mustKnow.coverage).toBe(1);
+    await ctx.close();
+  });
+
+  it('personal report keeps numeric values without suppression; admin read audited, self read not', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'mq-2', must_know: true });
+    await inject(ctx, { method: 'POST', url: '/api/practice/attempts', user: 'u1', role: 'learner', body: { user_id: 'u1', question_id: 'mq-2', answer: 'B' }, headers: { 'idempotency-key': 'r2' } });
+    await inject(ctx, { method: 'GET', url: '/api/users/u1/report', user: 'u1', role: 'learner' });
+    let audit = await inject(ctx, { method: 'GET', url: '/api/admin/audit?action=report.read', user: 'admin', role: 'admin' });
+    expect(audit.json().entries.length).toBe(0);
+    await inject(ctx, { method: 'GET', url: '/api/users/u1/report', user: 'admin', role: 'admin' });
+    audit = await inject(ctx, { method: 'GET', url: '/api/admin/audit?action=report.read', user: 'admin', role: 'admin' });
+    expect(audit.json().entries.length).toBe(1);
+    await ctx.close();
+  });
+
+  it('retired questions excluded from report attempts', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    await seedPublished(ctx, { id: 'mq-3', must_know: true });
+    await inject(ctx, { method: 'POST', url: '/api/practice/attempts', user: 'u1', role: 'learner', body: { user_id: 'u1', question_id: 'mq-3', answer: 'B' }, headers: { 'idempotency-key': 'r3' } });
+    let org = await inject(ctx, { method: 'GET', url: '/api/stats/report?month=2026-12', user: 'admin', role: 'admin' });
+    expect(org.json().attempts).toBe(1);
+    await inject(ctx, { method: 'POST', url: '/api/questions/mq-3/retire', user: 'admin', role: 'admin' });
+    org = await inject(ctx, { method: 'GET', url: '/api/stats/report?month=2026-12', user: 'admin', role: 'admin' });
+    expect(org.json().attempts).toBe(0);
+    await ctx.close();
+  });
+
+  it('curve gap uses business day difference', () => {
+    // 2026-12-26 17:30 UTC = 2026-12-27 01:30 Shanghai; prev 2026-12-26 01:00 UTC = 2026-12-26 09:00 Shanghai
+    // business-day gap = 1 (1-7d); 24h ms gap would be <1 (same-day)
+    const rows = [
+      { userId: 'u1', questionId: 'q1', correct: true, createdAt: '2026-12-26T01:00:00.000Z' },
+      { userId: 'u1', questionId: 'q1', correct: true, createdAt: '2026-12-26T17:30:00.000Z' },
+    ];
+    const dayOf = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600000).toISOString().slice(0, 10);
+    const r = forgettingCurve(rows, 1, dayOf);
+    expect(r.buckets.map((b) => b.label)).toEqual(['1-7d']);
+  });
+});
