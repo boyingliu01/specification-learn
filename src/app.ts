@@ -5,7 +5,7 @@ import {
   QuestionRepository, AttemptRepository, MemoryRepository, RecheckRepository, CheckinRepository,
   AuditRepository, IdempotencyRepository, NonceRepository, UserDeletedRepository,
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
-  ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository,
+  ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService } from './services/practice-service.js';
@@ -14,6 +14,8 @@ import { RecheckService } from './services/recheck-service.js';
 import { NotificationService } from './services/notification-service.js';
 import { FeynmanService } from './services/feynman-service.js';
 import { ReportService } from './services/report-service.js';
+import { FeedbackService } from './services/feedback-service.js';
+import { seedQuestions } from './seed.js';
 import { Scheduler, type RunResult } from './scheduler/scheduler.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
@@ -56,6 +58,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const draws = new ExamDrawRepository(db);
   const schedules = new RecheckScheduleRepository(db);
   const schedulerRuns = new SchedulerRunRepository(db);
+  const feedbackRepo = new FeedbackRepository(db);
 
   const notifier: Notifier = config.dingtalk.webhook
     ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
@@ -71,6 +74,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
   const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, deleted, audit, config });
+  const feedbackService = new FeedbackService({ feedback: feedbackRepo, questions, audit, config });
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
     schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
@@ -177,6 +181,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const { id } = request.params as { id: string };
     const result = questionService.remove(id, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    feedbackRepo.deleteByQuestion(id);
     return reply.code(204).send();
   });
   app.post('/api/questions/import', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
@@ -299,6 +304,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     preferences.deleteByUser(user_id);
     examPasses.deleteByUser(user_id);
     draws.deleteByUser(user_id);
+    feedbackRepo.deleteByUser(user_id);
     schedules.removeUserFromSchedules(user_id, now);
     db.prepare('DELETE FROM idempotency WHERE user_id = ?').run(user_id);
     if (!wasDeleted) {
@@ -338,7 +344,41 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const q = request.query as { from?: string; to?: string };
     const out = reportService.personalReport(user_id, { from: q.from, to: q.to });
     if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    if (request.identity!.userId !== user_id && request.identity!.role === 'admin') {
+      audit.append(request.identity!.userId, 'report.read', user_id, { report: 'personal', fields: 'report' }, config.clock.now().toISOString());
+    }
     return out.value;
+  });
+
+  // ---------- Feedback (v4) ----------
+  app.post('/api/questions/:id/feedback', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { reason?: string; comment?: string };
+    const result = feedbackService.submit({ questionId: id, userId: request.identity!.userId, reason: body.reason ?? '', comment: body.comment });
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return reply.code(201).send(result.value);
+  });
+  app.get('/api/questions/feedback/queue', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const q = request.query as { status?: string; limit?: string; offset?: string };
+    const limit = q.limit === undefined ? 500 : Number(q.limit);
+    const offset = q.offset === undefined ? 0 : Number(q.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: 'limit 1-500 / offset >=0' });
+    }
+    const result = feedbackService.queue(q.status ?? 'open', true, limit, offset);
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return { queue: result.value, total: feedbackService.queueCount(q.status ?? 'open') };
+  });
+  app.post('/api/questions/:id/feedback/resolve', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { action?: string; note?: string };
+    const result = feedbackService.resolve(id, body.action ?? '', body.note, request.identity!.userId);
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return result.value;
+  });
+  app.post('/api/questions/seed', { preHandler: requireRole(['admin']) }, async (request) => {
+    const result = seedQuestions(questionService, request.identity!.userId);
+    return result;
   });
 
   // ---------- Stats ----------
@@ -346,9 +386,14 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   app.get('/api/stats/dimensions', { preHandler: requireRole(['admin']) }, async () => ({ dimensions: statsService.dimensions() }));
   app.get('/api/stats/must-know', { preHandler: requireRole(['admin']) }, async () => statsService.mustKnow());
   app.get('/api/stats/hardest', { preHandler: requireRole(['admin']) }, async () => ({ hardest: statsService.hardest() }));
-  app.get('/api/admin/audit', { preHandler: requireRole(['admin']) }, async (request) => {
-    const q = request.query as { limit?: string };
-    return { entries: audit.list(Math.min(500, Math.max(1, Number(q.limit ?? 100)))) };
+  app.get('/api/admin/audit', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const q = request.query as { limit?: string; action?: string };
+    const rawLimit = q.limit === undefined ? 100 : Number(q.limit);
+    if (q.limit !== undefined && (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 500)) {
+      return reply.code(400).send({ error: 'limit 应为 1-500 的整数' });
+    }
+    const entries = audit.list(rawLimit, q.action);
+    return { entries };
   });
 
   // ---------- Recheck (v1 manual) ----------

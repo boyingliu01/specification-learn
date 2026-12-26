@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0] - 2026-12-26
+
+### Added
+- 题目反馈复审流：POST /api/questions/:id/feedback（仅 published；reason 枚举；comment≤500；同用户同题 open 幂等；24h ≤3 条 429；身份取会话）
+- 复审队列 GET /api/questions/feedback/queue（admin；limit/offset/total）
+- 处置 POST /api/questions/:id/feedback/resolve（retire/revis/dismiss；顺序与审计 question.feedback.resolve）
+- 种子 POST /api/questions/seed（4 道 docs/02 样例题 draft，幂等）+ scripts/seed-questions.mjs
+- 报告健壮性：周触达/mustKnow passRate/coverageRate 小样本 null+suppressed；报告数据白名单 published 题；遗忘曲线按业务日差；个人报告不套 k；admin 读他人报告写 report.read 审计
+- GET /api/admin/audit?action=&limit=（SQL 过滤 + 1..500 校验）
+- 反馈级联：删除用户/题目硬删时删除 question_feedback
+
+### Fixed
+- audit action 过滤在 SQL 层（先过滤再 limit）
+- feedback 队列分页与总数
+- resolve 多语句写入事务化
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

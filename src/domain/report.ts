@@ -54,11 +54,13 @@ export interface ForgettingCurveResult {
  * Attempts are processed in chronological order; the first attempt per (user, question) is excluded
  * from buckets and counted in firstAttemptRate. Buckets with < minUsers distinct users are omitted.
  */
-export function forgettingCurve(attempts: AttemptLite[], minUsers: number): ForgettingCurveResult {
-  const sorted = [...attempts].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+export function forgettingCurve(attempts: AttemptLite[], minUsers: number, businessDateOf?: (iso: string) => string): ForgettingCurveResult {
+  const sorted = [...attempts].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.questionId.localeCompare(b.questionId));
   const lastByPair = new Map<string, number>();
   const firsts = new Map<string, boolean>();
   const buckets = new Map<string, { attempts: number; correct: number; users: Set<string> }>();
+  const dayOf = (iso: string) => (businessDateOf ? businessDateOf(iso) : iso.slice(0, 10));
+  const dayOfPrev = new Map<string, string>();
   for (const a of sorted) {
     const key = `${a.userId}::${a.questionId}`;
     const t = new Date(a.createdAt).getTime();
@@ -66,7 +68,9 @@ export function forgettingCurve(attempts: AttemptLite[], minUsers: number): Forg
     if (prev === undefined) {
       firsts.set(key, a.correct);
     } else {
-      const gapDays = Math.floor((t - prev) / 86400000);
+      const curDay = dayOf(a.createdAt);
+      const prevDay = dayOfPrev.get(key) ?? curDay;
+      const gapDays = Math.round((new Date(`${curDay}T00:00:00.000Z`).getTime() - new Date(`${prevDay}T00:00:00.000Z`).getTime()) / 86400000);
       const label = curveLabel(gapDays);
       const b = buckets.get(label) ?? { attempts: 0, correct: 0, users: new Set<string>() };
       b.attempts += 1;
@@ -75,6 +79,7 @@ export function forgettingCurve(attempts: AttemptLite[], minUsers: number): Forg
       buckets.set(label, b);
     }
     lastByPair.set(key, t);
+    dayOfPrev.set(key, dayOf(a.createdAt));
   }
   const out: CurveBucket[] = [];
   for (const label of CURVE_LABELS) {
@@ -238,7 +243,8 @@ export function periodStats(attempts: AttemptLite[], businessDateOf: (iso: strin
 export interface WeeklyTouch {
   week: string;
   active: number;
-  touchRate: number;
+  touchRate: number | null;
+  suppressed?: boolean;
 }
 
 /** Weekly active users / touch rate (denominator = all distinct users in the window). */
@@ -248,6 +254,7 @@ export function weeklyTouch(
   businessWeekOf: (iso: string) => string,
   from: string,
   to: string,
+  minUsers = 0,
 ): WeeklyTouch[] {
   const inRange = attempts.filter((a) => {
     const d = businessDateOf(a.createdAt);
@@ -263,7 +270,10 @@ export function weeklyTouch(
   }
   return [...weeks.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([week, users]) => ({ week, active: users.size, touchRate: rate(users.size, totalUsers) }));
+    .map(([week, users]) => {
+      if (minUsers > 0 && users.size < minUsers) return { week, active: users.size, touchRate: null, suppressed: true };
+      return { week, active: users.size, touchRate: rate(users.size, totalUsers) };
+    });
 }
 
 export interface AttemptsPerActive {

@@ -221,8 +221,11 @@ export class AuditRepository {
     );
   }
 
-  list(limit = 100): { id: number; actor: string; action: string; target: string; detail: unknown; createdAt: string }[] {
-    return (this.db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit) as any[]).map((r) => ({
+  list(limit = 100, action?: string): { id: number; actor: string; action: string; target: string; detail: unknown; createdAt: string }[] {
+    const rows = action
+      ? this.db.prepare('SELECT * FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT ?').all(action, limit)
+      : this.db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit);
+    return (rows as any[]).map((r) => ({
       id: r.id, actor: r.actor, action: r.action, target: r.target,
       detail: r.detail ? JSON.parse(r.detail) : null, createdAt: r.created_at,
     }));
@@ -671,4 +674,98 @@ export class SchedulerRunRepository {
 
 function rowToRun(r: any): SchedulerRunRecord {
   return { id: r.id, task: r.task, localDate: r.local_date, status: r.status, leaseExpiresAt: r.lease_expires_at, attempts: r.attempts, resultJson: r.result_json, startedAt: r.started_at, finishedAt: r.finished_at };
+}
+
+
+export interface FeedbackRecord {
+  id: number;
+  questionId: string;
+  userId: string;
+  reason: string;
+  comment: string | null;
+  status: string;
+  resolution: string | null;
+  resolutionNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+function rowToFeedback(r: any): FeedbackRecord {
+  return {
+    id: r.id, questionId: r.question_id, userId: r.user_id, reason: r.reason, comment: r.comment,
+    status: r.status, resolution: r.resolution, resolutionNote: r.resolution_note,
+    resolvedBy: r.resolved_by, resolvedAt: r.resolved_at, createdAt: r.created_at,
+  };
+}
+
+export class FeedbackRepository {
+  constructor(private readonly db: Db) {}
+
+  get(id: number): FeedbackRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM question_feedback WHERE id = ?').get(id) as any;
+    return r ? rowToFeedback(r) : undefined;
+  }
+
+  findOpen(questionId: string, userId: string): FeedbackRecord | undefined {
+    const r = this.db.prepare("SELECT * FROM question_feedback WHERE question_id = ? AND user_id = ? AND status = 'open'").get(questionId, userId) as any;
+    return r ? rowToFeedback(r) : undefined;
+  }
+
+  countByUserQuestion(questionId: string, userId: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM question_feedback WHERE question_id = ? AND user_id = ?').get(questionId, userId) as { c: number };
+    return r.c;
+  }
+
+  countByUserQuestionSince(questionId: string, userId: string, sinceIso: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM question_feedback WHERE question_id = ? AND user_id = ? AND created_at >= ?').get(questionId, userId, sinceIso) as { c: number };
+    return r.c;
+  }
+
+  insert(r: { questionId: string; userId: string; reason: string; comment: string | null; createdAt: string }): number | null {
+    try {
+      const info = this.db.prepare('INSERT INTO question_feedback (question_id, user_id, reason, comment, status, created_at) VALUES (?,?,?,?,?,?)').run(
+        r.questionId, r.userId, r.reason, r.comment, 'open', r.createdAt,
+      );
+      return Number(info.lastInsertRowid);
+    } catch (e) {
+      if (String((e as Error).message).includes('UNIQUE')) return null;
+      throw e;
+    }
+  }
+
+  openByQuestion(questionId: string): FeedbackRecord[] {
+    return (this.db.prepare("SELECT * FROM question_feedback WHERE question_id = ? AND status = 'open' ORDER BY id").all(questionId) as any[]).map(rowToFeedback);
+  }
+
+  queue(status: 'open' | 'resolved', limit = 100, offset = 0): FeedbackRecord[] {
+    return (this.db.prepare('SELECT * FROM question_feedback WHERE status = ? ORDER BY id DESC LIMIT ? OFFSET ?').all(status, limit, offset) as any[]).map(rowToFeedback);
+  }
+
+  countByStatus(status: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM question_feedback WHERE status = ?').get(status) as { c: number };
+    return r.c;
+  }
+
+  resolve(id: number, resolution: string, note: string | null, resolvedBy: string, at: string): void {
+    this.db.prepare("UPDATE question_feedback SET status = 'resolved', resolution = ?, resolution_note = ?, resolved_by = ?, resolved_at = ? WHERE id = ?").run(resolution, note, resolvedBy, at, id);
+  }
+
+  resolveAllOpen(questionId: string, resolution: string, note: string | null, resolvedBy: string, at: string): number {
+    const info = this.db.prepare("UPDATE question_feedback SET status = 'resolved', resolution = ?, resolution_note = ?, resolved_by = ?, resolved_at = ? WHERE question_id = ? AND status = 'open'").run(resolution, note, resolvedBy, at, questionId);
+    return info.changes;
+  }
+
+  deleteByQuestion(questionId: string): void {
+    this.db.prepare('DELETE FROM question_feedback WHERE question_id = ?').run(questionId);
+  }
+
+  /** Run a function atomically (SQLite transaction). */
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM question_feedback WHERE user_id = ?').run(userId);
+  }
 }

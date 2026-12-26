@@ -62,10 +62,14 @@ export class ReportService {
     return businessWeek(new Date(iso), this.deps.config.timezone);
   }
 
+  /** Report dataset: attempts by non-deleted users on published questions (whitelist). */
   private attemptLite(): AttemptLite[] {
+    const published = new Set(this.deps.questions.list({ status: 'published' }).map((q) => q.id));
     const all = this.deps.attempts.all();
-    if (!this.deps.deleted) return all.map((a) => ({ ...a }));
-    return all.filter((a) => !this.deps.deleted.isDeleted(a.userId)).map((a) => ({ ...a }));
+    return all
+      .filter((a) => published.has(a.questionId))
+      .filter((a) => !this.deps.deleted.isDeleted(a.userId))
+      .map((a) => ({ ...a }));
   }
 
   private questionLite() {
@@ -89,13 +93,14 @@ export class ReportService {
         return d >= from && d <= to;
       });
     }
-    return { ok: true as const, value: forgettingCurve(attempts, k) };
+    return { ok: true as const, value: forgettingCurve(attempts, k, (iso) => this.dateOf(iso)) };
   }
 
   weaknesses(query: { limit?: number }) {
     const k = this.deps.config.limits.aggregateMinUsers;
+    const maxLimit = 50;
     const rawLimit = query.limit;
-    const limit = Number.isInteger(rawLimit) && rawLimit! > 0 ? Math.min(50, Math.max(1, rawLimit!)) : 10;
+    const limit = Number.isInteger(rawLimit) && rawLimit! > 0 ? Math.min(maxLimit, Math.max(1, rawLimit!)) : 10;
     return { ...weaknesses(this.attemptLite(), this.questionLite(), this.memoryLite(), k, limit), k };
   }
 
@@ -198,7 +203,8 @@ export class ReportService {
     });
     const ps = periodStats(all, (iso) => this.dateOf(iso), monthStart, monthEnd);
     const totalUsers = new Set(inRange.map((a) => a.userId)).size;
-    const weekly = weeklyTouch(all, (iso) => this.dateOf(iso), (iso) => this.weekOf(iso), monthStart, monthEnd);
+    const kForWeek = this.deps.config.limits.aggregateMinUsers;
+    const weekly = weeklyTouch(all, (iso) => this.dateOf(iso), (iso) => this.weekOf(iso), monthStart, monthEnd, kForWeek);
     const w = weaknesses(inRange, this.questionLite(), this.memoryLite(), this.deps.config.limits.aggregateMinUsers, 10);
     const curve = forgettingCurve(inRange, this.deps.config.limits.aggregateMinUsers);
     const apa = attemptsPerActive(inRange, this.deps.config.limits.aggregateMinUsers);
@@ -210,9 +216,18 @@ export class ReportService {
         const key = `${a.userId}::${a.questionId}`;
         if (ids.has(a.questionId) && !firsts.has(key)) firsts.set(key, a.correct);
       }
+      const coveredUsers = new Set([...firsts.keys()].map((k) => k.split('::')[0])).size;
       const covered = new Set([...firsts.keys()].map((k) => k.split('::')[1])).size;
       const firstCorrect = [...firsts.values()].filter(Boolean).length;
-      return { total: publishedMk.length, covered, coverageRate: rate(covered, publishedMk.length), passRate: rate(firstCorrect, firsts.size) };
+      const k = this.deps.config.limits.aggregateMinUsers;
+      const suppressCoverage = coveredUsers < k;
+      const suppressPass = firsts.size < k;
+      return {
+        total: publishedMk.length, covered,
+        coverageRate: suppressCoverage ? null : rate(covered, publishedMk.length),
+        passRate: suppressPass ? null : rate(firstCorrect, firsts.size),
+        suppressed: suppressCoverage || suppressPass,
+      };
     })();
     const hardestStats = (() => {
       const qs = new Map(this.deps.questions.list().map((q) => [q.id, { id: q.id, dimension: q.dimension, mustKnow: q.mustKnow }]));
@@ -262,7 +277,11 @@ export class ReportService {
         { key1: 'attemptsPerActiveUser', key2: '', value: report.attemptsPerActiveUser ?? '' },
         { key1: 'suppressed', key2: '', value: report.suppressed },
       ] },
-      { section: 'weekly', rows: weekly.map((x) => ({ key1: x.week, key2: 'active', value: x.active })).concat(weekly.map((x) => ({ key1: x.week, key2: 'touchRate', value: x.touchRate }))) },
+      { section: 'weekly', rows: weekly.flatMap((x) => [
+        { key1: x.week, key2: 'active', value: x.active },
+        { key1: x.week, key2: 'touchRate', value: x.touchRate === null ? '' : x.touchRate },
+        { key1: x.week, key2: 'suppressed', value: x.suppressed ? 'true' : 'false' },
+      ]) },
       { section: 'dimension', rows: report.dimensions.flatMap((d) => [
         { key1: d.dimension, key2: 'attempts', value: d.attempts },
         { key1: d.dimension, key2: 'correctRate', value: d.correctRate },

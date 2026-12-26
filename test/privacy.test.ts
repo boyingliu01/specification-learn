@@ -21,7 +21,7 @@ describe('privacy and deletion cascade (v2)', () => {
     expect(del.statusCode).toBe(204);
 
     // no plaintext user id remains in any user table (question.reviewed_by exempt)
-    for (const table of ['attempt', 'memory_state', 'recheck_task', 'checkin', 'idempotency', 'notification_log', 'feynman_submission', 'user_preference', 'exam_pass', 'exam_draw', 'audit_log', 'recheck_schedule']) {
+    for (const table of ['attempt', 'memory_state', 'recheck_task', 'checkin', 'idempotency', 'notification_log', 'feynman_submission', 'user_preference', 'exam_pass', 'exam_draw', 'audit_log', 'recheck_schedule', 'question_feedback']) {
       const rows = ctx.db.prepare(`SELECT * FROM ${table}`).all();
       expect(JSON.stringify(rows), table).not.toContain('"u1"');
     }
