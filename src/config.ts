@@ -7,6 +7,16 @@ export interface AppConfig {
   dbPath: string;
   gatewaySecret?: string;
   retentionDays: number;
+  /** Global business timezone (IANA), validated at startup; never user-controlled. */
+  timezone: string;
+  /** Business day/week boundaries use this timezone. */
+  auditSalt: string;
+  tombstoneSalt: string;
+  random: () => number;
+  feynman: { reviewSampleRate: number; maxPerQuestionPerDay: number; minChars: number; maxChars: number };
+  scheduler: { dailyTime: string; leaseSeconds: number; retryLimit: number; weeklyLimitDefault: number };
+  recheck: { defaultMonths: number; defaultRatio: number; drawWindowDays: number; maxDrawsPerMonth: number };
+  dingtalk: { webhook?: string; fetchImpl?: typeof fetch; timeoutMs: number };
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -15,19 +25,87 @@ export interface AppConfig {
   };
 }
 
+/** Validate a timezone against the runtime's IANA list; fail fast on invalid values. */
+export function validateTimezone(tz: string): string {
+  try {
+    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone');
+    if (Array.isArray(supported) && supported.length > 0 && !supported.includes(tz)) {
+      throw new Error(`Unsupported timezone: ${tz}`);
+    }
+    // also probe formatting (older runtimes may lack supportedValuesOf)
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(0));
+    return tz;
+  } catch (e) {
+    throw new Error(`Invalid APP_TIMEZONE "${tz}": ${(e as Error).message}`);
+  }
+}
+
+export function requireSecrets(env: NodeJS.ProcessEnv = process.env): { auditSalt: string; tombstoneSalt: string } {
+  const allowInsecure = env.ALLOW_INSECURE_SALT === '1';
+  let auditSalt = env.AUDIT_SALT;
+  let tombstoneSalt = env.TOMBSTONE_SALT;
+  if (allowInsecure) {
+    auditSalt ??= 'test-audit-salt';
+    tombstoneSalt ??= 'test-tombstone-salt';
+  }
+  if (!auditSalt || !tombstoneSalt) {
+    throw new Error('AUDIT_SALT and TOMBSTONE_SALT environment variables are required (set ALLOW_INSECURE_SALT=1 only for tests)');
+  }
+  return { auditSalt, tombstoneSalt };
+}
+
+/** Format a date in the business timezone: YYYY-MM-DD. */
+export function businessDate(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+
+/** Format a date in the business timezone: HH:mm. */
+export function businessTime(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+}
+
+/** Current ISO week key (YYYY-Www) in the business timezone. */
+export function businessWeek(date: Date, timezone: string): string {
+  const local = businessDate(date, timezone);
+  const d = new Date(`${local}T00:00:00.000Z`);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
 export const DEFAULT_LIMITS: AppConfig['limits'] = {
   maxAnswersPerQuestionPerDay: 3,
   importMaxItems: 200,
   importMaxBytes: 1024 * 1024,
-  aggregateMinUsers: 3,
+  aggregateMinUsers: 5,
 };
 
+export const DEFAULT_SCHEDULER = { dailyTime: '09:00', leaseSeconds: 300, retryLimit: 2, weeklyLimitDefault: 7 };
+export const DEFAULT_RECHECK = { defaultMonths: 3, defaultRatio: 0.15, drawWindowDays: 1, maxDrawsPerMonth: 2 };
+export const DEFAULT_FEYNMAN = { reviewSampleRate: 0.1, maxPerQuestionPerDay: 3, minChars: 20, maxChars: 2000 };
+
 export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+  const tz = overrides.timezone ?? process.env.APP_TIMEZONE ?? 'Asia/Shanghai';
+  validateTimezone(tz);
+  const hasSalt = overrides.auditSalt !== undefined && overrides.tombstoneSalt !== undefined;
+  const secrets = hasSalt
+    ? { auditSalt: String(overrides.auditSalt), tombstoneSalt: String(overrides.tombstoneSalt) }
+    : requireSecrets();
   return {
     clock: { now: () => new Date() },
     dbPath: process.env.DB_PATH ?? './learn.db',
     gatewaySecret: process.env.GATEWAY_SECRET,
     retentionDays: Number(process.env.RETENTION_DAYS ?? 365),
+    timezone: tz,
+    auditSalt: secrets.auditSalt,
+    tombstoneSalt: secrets.tombstoneSalt,
+    random: Math.random,
+    feynman: DEFAULT_FEYNMAN,
+    scheduler: { ...DEFAULT_SCHEDULER, dailyTime: process.env.PUSH_TIME ?? DEFAULT_SCHEDULER.dailyTime },
+    recheck: DEFAULT_RECHECK,
+    dingtalk: { webhook: process.env.DINGTALK_WEBHOOK, timeoutMs: 5000 },
     limits: DEFAULT_LIMITS,
     ...overrides,
   };

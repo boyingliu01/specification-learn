@@ -1,0 +1,77 @@
+specification:
+  title: 规范学习助手 v2（推送/调度/费曼/抽考/审核补全）
+  requirements:
+    - id: REQ-201
+      description: 可插拔 Notifier：LogNotifier + DingTalkNotifier（fetch 注入、msgtype markdown/text/actionCard、失败重试 2 次）；消息模板纯函数且不含答案。
+      priority: critical
+    - id: REQ-202
+      description: 通知服务：POST /api/notifications/send [admin]、GET /api/notifications/log [admin]；发送前强制检查 push_enabled/静默时段/weekly_limit；写 notification_log（sent 唯一、skipped/failed 可重试）+ audit_log；link 段级白名单校验。
+      priority: critical
+    - id: REQ-203
+      description: 推送调度：GET /api/scheduler/status、POST /api/scheduler/run [admin]（daily/due/recheck）；scheduler_runs 租约 + 幂等；业务日按全局 APP_TIMEZONE；push_time/weekly_limit/quiet_hours 生效。
+      priority: critical
+    - id: REQ-204
+      description: 延迟抽考自动化：exam_pass（admin 写入/撤销）；POST /api/recheck/schedule [admin]（eligible=passed_at<=now-months 且未删除，ratio clamp 10-20%，注入 random）；exam_draw 部分唯一索引；runRecheck 创建 recheck_task + 通知；通知终态 failed 置 invalid 可重抽（每用户每月≤2 次）。
+      priority: high
+    - id: REQ-205
+      description: 费曼复述（文字版）：POST /api/feynman/submissions（feynman 型已发布题，20–2000 字，同题每日≤3，注入 random 按 review_sample_rate 抽样）；GET submissions/:id（本人或 admin）；GET review-queue [admin]；POST review [admin]{pass,note}；GET :user_id/stats（本人或 admin）；提交计入 checkin 不计 attempt/memory；practice/today 不返回 feynman 题。
+      priority: high
+    - id: REQ-206
+      description: 题库审核发布后台补全：POST /api/questions/:id/review|publish|retire [admin]（状态机一致，publish 仅 review→published 或 admin 直接 draft→published 需 review 先），GET /api/questions/pending [admin]（draft/review）。
+      priority: high
+    - id: REQ-207
+      description: 隐私与删除：user_deleted 以 hmacSha256(TOMBSTONE_SALT,user_id) 为主键；AUDIT_SALT 独立轮换；DELETE /api/users/:id/data 覆盖 v2 全部含 user_id 表并递归假名化 audit detail；查询入口过滤 deleted；restore 仅清墓碑；ALLOW_INSECURE_SALT 才允许测试盐。
+      priority: critical
+    - id: REQ-208
+      description: 用户偏好：PUT/GET /api/users/:user_id/preferences [本人或 admin]{push_enabled, push_time, weekly_limit, quiet_hours}。
+      priority: medium
+  acceptance_criteria:
+    - id: AC-201
+      requirement: REQ-201
+      criteria: 模板不含 answer/explanation；DingTalkNotifier 对 2xx+errcode0 返回 ok、非 2xx 返回 error 并重试；LogNotifier 队列可断言。
+      test_type: unit
+    - id: AC-202
+      requirement: REQ-202
+      criteria: 非 admin 403；link 非法（//、%2F%2F、%252F%252F、%5C、/x/../../y、javascript:、换行）400；push_enabled=false → skipped 不发送；weekly_limit 超限 skipped；同 kind 同业务日已有 sent → skipped(already_sent)；audit 记录。
+      test_type: integration
+    - id: AC-203
+      requirement: REQ-203
+      criteria: 固定时钟下 runDaily 仅给到点且启用用户发今日一题；未到点 skipped；同日重复 run 返回 skipped；租约过期可重入；非 admin 403。
+      test_type: integration
+    - id: AC-204
+      requirement: REQ-204
+      criteria: 无 exam_pass 不 eligible；满 months 才 eligible；ratio clamp；重复 schedule 幂等；runRecheck 生成 3-5 题 must_know 优先；通知失败 → draw invalid → 同月可重抽且最多 2 次。
+      test_type: integration
+    - id: AC-205
+      requirement: REQ-205
+      criteria: 非 feynman 题 400；<20 字 400；第 4 次同日 429；非本人 404；review 非 admin 403；抽检后 status approved/rejected；stats 正确。
+      test_type: integration
+    - id: AC-206
+      requirement: REQ-206
+      criteria: review/publish/retire 状态机非法转换 409；pending 列表含 draft/review。
+      test_type: integration
+    - id: AC-207
+      requirement: REQ-207
+      criteria: DELETE 后所有表（除 question.reviewed_by 与墓碑摘要）无明文 user_id；audit detail 嵌套值已假名化；删除用户不出现在队列/统计/通知/抽考；restore 后恢复可学习状态。
+      test_type: integration
+    - id: AC-208
+      requirement: REQ-208
+      criteria: PUT 偏好成功并持久化；跨用户 404；quiet_hours 合法格式校验。
+      test_type: integration
+  design_decisions:
+    - id: DD-201
+      decision: 业务日 = 全局 APP_TIMEZONE（Intl），不可用户修改
+      rationale: 统一日界，避免跨时区同一任务键不一致
+      alternatives_considered: 固定 UTC+8、用户级时区
+    - id: DD-202
+      decision: 墓碑键使用独立不可轮换 TOMBSTONE_SALT
+      rationale: audit 盐轮换不影响已删除判定
+      alternatives_considered: 可轮换 AUDIT_SALT 做墓碑键（否决：轮换后墓碑失配）
+    - id: DD-203
+      decision: notification_log 唯一索引只约束 status='sent'（partial unique）
+      rationale: skipped/failed 可重试补发
+      alternatives_considered: 全状态唯一（否决：静默时段跳过即永久丢失）
+    - id: DD-204
+      decision: scheduler_runs 租约 + 通知级幂等
+      rationale: 崩溃可重入且不重复发送
+      alternatives_considered: 同日即 skip（否决：崩溃后整天丢失）

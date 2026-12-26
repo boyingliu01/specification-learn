@@ -110,6 +110,12 @@ export class AttemptRepository {
     }));
   }
 
+  /** Count attempts on a business day: [day, day+1) local windows are converted to UTC ranges by caller. */
+  countByUserQuestionBetween(userId: string, questionId: string, fromIso: string, toIso: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM attempt WHERE user_id = ? AND question_id = ? AND created_at >= ? AND created_at < ?').get(userId, questionId, fromIso, toIso) as { c: number };
+    return r.c;
+  }
+
   countByUserQuestionDay(userId: string, questionId: string, day: string): number {
     const r = this.db.prepare('SELECT COUNT(*) AS c FROM attempt WHERE user_id = ? AND question_id = ? AND substr(created_at,1,10) = ?').get(userId, questionId, day) as { c: number };
     return r.c;
@@ -225,6 +231,13 @@ export class AuditRepository {
   pseudonymizeUser(userId: string, alias: string): void {
     this.db.prepare('UPDATE audit_log SET actor = ? WHERE actor = ?').run(alias, userId);
     this.db.prepare('UPDATE audit_log SET target = ? WHERE target = ?').run(alias, userId);
+    // Recursively rewrite any string value equal to the user id (fail-closed: not key-name based).
+    const rows = this.db.prepare('SELECT id, detail FROM audit_log WHERE detail LIKE ?').all(`%${userId}%`) as any[];
+    for (const row of rows) {
+      const parsed = JSON.parse(row.detail);
+      const rewritten = rewriteValues(parsed, userId, alias);
+      this.db.prepare('UPDATE audit_log SET detail = ? WHERE id = ?').run(JSON.stringify(rewritten), row.id);
+    }
   }
 }
 
@@ -288,13 +301,362 @@ export class NonceRepository {
 }
 
 export class UserDeletedRepository {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly hashKey: (userId: string) => string) {}
 
   isDeleted(userId: string): boolean {
-    return !!this.db.prepare('SELECT 1 AS x FROM user_deleted WHERE user_id = ?').get(userId);
+    return !!this.db.prepare('SELECT 1 AS x FROM user_deleted WHERE user_id_key = ?').get(this.hashKey(userId));
   }
 
-  mark(userId: string, deletedAt: string, alias: string): void {
-    this.db.prepare('INSERT OR REPLACE INTO user_deleted (user_id, deleted_at, alias) VALUES (?,?,?)').run(userId, deletedAt, alias);
+  mark(userId: string, deletedAt: string): string {
+    const key = this.hashKey(userId);
+    this.db.prepare('INSERT OR REPLACE INTO user_deleted (user_id_key, alias, deleted_at) VALUES (?,?,?)').run(key, key, deletedAt);
+    return key;
   }
+
+  restore(userId: string): boolean {
+    const info = this.db.prepare('DELETE FROM user_deleted WHERE user_id_key = ?').run(this.hashKey(userId));
+    return info.changes > 0;
+  }
+
+  deletedKeys(): string[] {
+    return (this.db.prepare('SELECT user_id_key FROM user_deleted').all() as any[]).map((r) => r.user_id_key);
+  }
+}
+
+function rewriteValues(value: unknown, userId: string, alias: string): unknown {
+  if (typeof value === 'string') return value === userId || value.includes(userId) ? value.split(userId).join(alias) : value;
+  if (Array.isArray(value)) return value.map((v) => rewriteValues(v, userId, alias));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = rewriteValues(v, userId, alias);
+    return out;
+  }
+  return value;
+}
+
+export interface NotificationLogRecord {
+  id: number;
+  userId: string;
+  channel: string;
+  kind: string;
+  businessDate: string;
+  payload: unknown;
+  status: string;
+  error: string | null;
+  createdAt: string;
+}
+
+export class NotificationLogRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(r: Omit<NotificationLogRecord, 'id'>): number | null {
+    try {
+      const info = this.db.prepare(
+        'INSERT INTO notification_log (user_id, channel, kind, business_date, payload_json, status, error, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      ).run(r.userId, r.channel, r.kind, r.businessDate, JSON.stringify(r.payload), r.status, r.error, r.createdAt);
+      return Number(info.lastInsertRowid);
+    } catch (e) {
+      if (String((e as Error).message).includes('UNIQUE')) return null;
+      throw e;
+    }
+  }
+
+  existsSent(userId: string, kind: string, businessDate: string): boolean {
+    return !!this.db.prepare("SELECT 1 AS x FROM notification_log WHERE user_id = ? AND kind = ? AND business_date = ? AND status = 'sent'").get(userId, kind, businessDate);
+  }
+
+  countFailed(userId: string, kind: string, businessDate: string): number {
+    const r = this.db.prepare("SELECT COUNT(*) AS c FROM notification_log WHERE user_id = ? AND kind = ? AND business_date = ? AND status = 'failed'").get(userId, kind, businessDate) as { c: number };
+    return r.c;
+  }
+
+  countSentSince(userId: string, sinceIso: string): number {
+    const r = this.db.prepare("SELECT COUNT(*) AS c FROM notification_log WHERE user_id = ? AND status = 'sent' AND created_at >= ?").get(userId, sinceIso) as { c: number };
+    return r.c;
+  }
+
+  byUser(userId: string, limit = 100): NotificationLogRecord[] {
+    return (this.db.prepare('SELECT * FROM notification_log WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(userId, limit) as any[]).map((r) => ({
+      id: r.id, userId: r.user_id, channel: r.channel, kind: r.kind, businessDate: r.business_date,
+      payload: JSON.parse(r.payload_json), status: r.status, error: r.error, createdAt: r.created_at,
+    }));
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM notification_log WHERE user_id = ?').run(userId);
+  }
+}
+
+export interface UserPreferenceRecord {
+  userId: string;
+  pushEnabled: boolean;
+  pushTime: string;
+  weeklyLimit: number;
+  quietHours: string | null;
+  updatedAt: string;
+}
+
+export class UserPreferenceRepository {
+  constructor(private readonly db: Db) {}
+
+  get(userId: string): UserPreferenceRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM user_preference WHERE user_id = ?').get(userId) as any;
+    if (!r) return undefined;
+    return { userId: r.user_id, pushEnabled: !!r.push_enabled, pushTime: r.push_time, weeklyLimit: r.weekly_limit, quietHours: r.quiet_hours ?? null, updatedAt: r.updated_at };
+  }
+
+  upsert(p: UserPreferenceRecord): void {
+    this.db.prepare(
+      'INSERT INTO user_preference (user_id, push_enabled, push_time, weekly_limit, quiet_hours, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET push_enabled=excluded.push_enabled, push_time=excluded.push_time, weekly_limit=excluded.weekly_limit, quiet_hours=excluded.quiet_hours, updated_at=excluded.updated_at',
+    ).run(p.userId, p.pushEnabled ? 1 : 0, p.pushTime, p.weeklyLimit, p.quietHours, p.updatedAt);
+  }
+
+  all(): UserPreferenceRecord[] {
+    return (this.db.prepare('SELECT * FROM user_preference').all() as any[]).map((r) => ({
+      userId: r.user_id, pushEnabled: !!r.push_enabled, pushTime: r.push_time, weeklyLimit: r.weekly_limit, quietHours: r.quiet_hours ?? null, updatedAt: r.updated_at,
+    }));
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM user_preference WHERE user_id = ?').run(userId);
+  }
+}
+
+export interface FeynmanSubmission {
+  id: number;
+  userId: string;
+  questionId: string;
+  answerText: string;
+  businessDate: string;
+  sampled: boolean;
+  status: string;
+  reviewer: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export class FeynmanRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(s: Omit<FeynmanSubmission, 'id'>): number {
+    const info = this.db.prepare(
+      'INSERT INTO feynman_submission (user_id, question_id, answer_text, business_date, sampled, status, reviewer, review_note, reviewed_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    ).run(s.userId, s.questionId, s.answerText, s.businessDate, s.sampled ? 1 : 0, s.status, s.reviewer, s.reviewNote, s.reviewedAt, s.createdAt);
+    return Number(info.lastInsertRowid);
+  }
+
+  get(id: number): FeynmanSubmission | undefined {
+    const r = this.db.prepare('SELECT * FROM feynman_submission WHERE id = ?').get(id) as any;
+    return r ? rowToFeynman(r) : undefined;
+  }
+
+  countByUserQuestionDay(userId: string, questionId: string, businessDate: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM feynman_submission WHERE user_id = ? AND question_id = ? AND business_date = ?').get(userId, questionId, businessDate) as { c: number };
+    return r.c;
+  }
+
+  reviewQueue(limit = 100): FeynmanSubmission[] {
+    return (this.db.prepare("SELECT * FROM feynman_submission WHERE sampled = 1 AND status = 'pending' ORDER BY id LIMIT ?").all(limit) as any[]).map(rowToFeynman);
+  }
+
+  byUser(userId: string): FeynmanSubmission[] {
+    return (this.db.prepare('SELECT * FROM feynman_submission WHERE user_id = ? ORDER BY id DESC').all(userId) as any[]).map(rowToFeynman);
+  }
+
+  review(id: number, status: string, reviewer: string, note: string | null, at: string): void {
+    this.db.prepare('UPDATE feynman_submission SET status = ?, reviewer = ?, review_note = ?, reviewed_at = ? WHERE id = ?').run(status, reviewer, note, at, id);
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM feynman_submission WHERE user_id = ?').run(userId);
+  }
+}
+
+function rowToFeynman(r: any): FeynmanSubmission {
+  return {
+    id: r.id, userId: r.user_id, questionId: r.question_id, answerText: r.answer_text, businessDate: r.business_date,
+    sampled: !!r.sampled, status: r.status, reviewer: r.reviewer, reviewNote: r.review_note, reviewedAt: r.reviewed_at, createdAt: r.created_at,
+  };
+}
+
+export interface ExamPassRecord {
+  userId: string;
+  passedAt: string;
+}
+
+export class ExamPassRepository {
+  constructor(private readonly db: Db) {}
+
+  mark(userId: string, passedAt: string): void {
+    this.db.prepare('INSERT INTO exam_pass (user_id, passed_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET passed_at=excluded.passed_at').run(userId, passedAt);
+  }
+
+  get(userId: string): ExamPassRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM exam_pass WHERE user_id = ?').get(userId) as any;
+    return r ? { userId: r.user_id, passedAt: r.passed_at } : undefined;
+  }
+
+  revoke(userId: string): void {
+    this.db.prepare('DELETE FROM exam_pass WHERE user_id = ?').run(userId);
+  }
+
+  all(): ExamPassRecord[] {
+    return (this.db.prepare('SELECT * FROM exam_pass').all() as any[]).map((r) => ({ userId: r.user_id, passedAt: r.passed_at }));
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM exam_pass WHERE user_id = ?').run(userId);
+  }
+}
+
+export interface ExamDrawRecord {
+  id: number;
+  localMonth: string;
+  userId: string;
+  questionIds: string[];
+  status: string;
+  createdAt: string;
+}
+
+export class ExamDrawRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(localMonth: string, userId: string, questionIds: string[], createdAt: string): number | null {
+    try {
+      const info = this.db.prepare('INSERT INTO exam_draw (local_month, user_id, question_ids_json, status, created_at) VALUES (?,?,?,?,?)').run(localMonth, userId, JSON.stringify(questionIds), 'pending', createdAt);
+      return Number(info.lastInsertRowid);
+    } catch (e) {
+      if (String((e as Error).message).includes('UNIQUE')) return null;
+      throw e;
+    }
+  }
+
+  activeFor(localMonth: string, userId: string): ExamDrawRecord | undefined {
+    const r = this.db.prepare("SELECT * FROM exam_draw WHERE local_month = ? AND user_id = ? AND status <> 'invalid'").get(localMonth, userId) as any;
+    return r ? rowToDraw(r) : undefined;
+  }
+
+  countForMonth(localMonth: string, userId: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM exam_draw WHERE local_month = ? AND user_id = ?').get(localMonth, userId) as { c: number };
+    return r.c;
+  }
+
+  latestFor(localMonth: string, userId: string): ExamDrawRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM exam_draw WHERE local_month = ? AND user_id = ? ORDER BY id DESC LIMIT 1').get(localMonth, userId) as any;
+    return r ? rowToDraw(r) : undefined;
+  }
+
+  setStatus(id: number, status: string): void {
+    this.db.prepare('UPDATE exam_draw SET status = ? WHERE id = ?').run(status, id);
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM exam_draw WHERE user_id = ?').run(userId);
+  }
+
+  byLocalMonth(localMonth: string): ExamDrawRecord[] {
+    return (this.db.prepare('SELECT * FROM exam_draw WHERE local_month = ? ORDER BY id').all(localMonth) as any[]).map(rowToDraw);
+  }
+}
+
+function rowToDraw(r: any): ExamDrawRecord {
+  return { id: r.id, localMonth: r.local_month, userId: r.user_id, questionIds: JSON.parse(r.question_ids_json), status: r.status, createdAt: r.created_at };
+}
+
+export interface RecheckScheduleRecord {
+  id: number;
+  runAt: string;
+  windowDays: number;
+  ratio: number;
+  pickedUsers: string[];
+  createdAt: string;
+  executed: boolean;
+}
+
+export class RecheckScheduleRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(r: Omit<RecheckScheduleRecord, 'id' | 'executed'>): number {
+    const info = this.db.prepare('INSERT INTO recheck_schedule (run_at, window_days, ratio, picked_users_json, created_at, executed) VALUES (?,?,?,?,?,0)').run(r.runAt, r.windowDays, r.ratio, JSON.stringify(r.pickedUsers), r.createdAt);
+    return Number(info.lastInsertRowid);
+  }
+
+  list(): RecheckScheduleRecord[] {
+    return (this.db.prepare('SELECT * FROM recheck_schedule ORDER BY id').all() as any[]).map(rowToSchedule);
+  }
+
+  pendingDue(nowIso: string): RecheckScheduleRecord[] {
+    return (this.db.prepare('SELECT * FROM recheck_schedule WHERE executed = 0 AND run_at <= ? ORDER BY id').all(nowIso) as any[]).map(rowToSchedule);
+  }
+
+  markExecuted(id: number): void {
+    this.db.prepare('UPDATE recheck_schedule SET executed = 1 WHERE id = ?').run(id);
+  }
+
+  removeUserFromSchedules(userId: string, nowIso: string): void {
+    const rows = this.db.prepare('SELECT * FROM recheck_schedule').all() as any[];
+    for (const row of rows) {
+      const picked: string[] = JSON.parse(row.picked_users_json);
+      if (!picked.includes(userId)) continue;
+      const next = picked.filter((u) => u !== userId);
+      if (next.length === 0) this.db.prepare('DELETE FROM recheck_schedule WHERE id = ?').run(row.id);
+      else this.db.prepare('UPDATE recheck_schedule SET picked_users_json = ? WHERE id = ?').run(JSON.stringify(next), row.id);
+    }
+    void nowIso;
+  }
+}
+
+function rowToSchedule(r: any): RecheckScheduleRecord {
+  return { id: r.id, runAt: r.run_at, windowDays: r.window_days, ratio: r.ratio, pickedUsers: JSON.parse(r.picked_users_json), createdAt: r.created_at, executed: !!r.executed };
+}
+
+export interface SchedulerRunRecord {
+  id: number;
+  task: string;
+  localDate: string;
+  status: string;
+  leaseExpiresAt: string;
+  attempts: number;
+  resultJson: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export class SchedulerRunRepository {
+  constructor(private readonly db: Db) {}
+
+  get(task: string, localDate: string): SchedulerRunRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM scheduler_runs WHERE task = ? AND local_date = ?').get(task, localDate) as any;
+    return r ? rowToRun(r) : undefined;
+  }
+
+  /** Claim the lease for (task, localDate). Returns null when already in flight or done. */
+  claim(task: string, localDate: string, nowIso: string, leaseExpiresAt: string): SchedulerRunRecord | null {
+    const existing = this.get(task, localDate);
+    if (!existing) {
+      try {
+        this.db.prepare('INSERT INTO scheduler_runs (task, local_date, status, lease_expires_at, attempts, started_at) VALUES (?,?,?,?,1,?)').run(task, localDate, 'running', leaseExpiresAt, nowIso);
+        return this.get(task, localDate)!;
+      } catch {
+        return null;
+      }
+    }
+    if (existing.status === 'success') return null;
+    if (existing.status === 'running' && existing.leaseExpiresAt > nowIso) return null;
+    this.db.prepare('UPDATE scheduler_runs SET status = ?, lease_expires_at = ?, attempts = attempts + 1, started_at = ?, finished_at = NULL WHERE id = ?').run('running', leaseExpiresAt, nowIso, existing.id);
+    return this.get(task, localDate)!;
+  }
+
+  finish(task: string, localDate: string, status: 'success' | 'failed', result: unknown, nowIso: string): void {
+    this.db.prepare('UPDATE scheduler_runs SET status = ?, result_json = ?, finished_at = ? WHERE task = ? AND local_date = ?').run(status, JSON.stringify(result), nowIso, task, localDate);
+  }
+
+  list(limit = 50): SchedulerRunRecord[] {
+    return (this.db.prepare('SELECT * FROM scheduler_runs ORDER BY id DESC LIMIT ?').all(limit) as any[]).map(rowToRun);
+  }
+}
+
+function rowToRun(r: any): SchedulerRunRecord {
+  return { id: r.id, task: r.task, localDate: r.local_date, status: r.status, leaseExpiresAt: r.lease_expires_at, attempts: r.attempts, resultJson: r.result_json, startedAt: r.started_at, finishedAt: r.finished_at };
 }

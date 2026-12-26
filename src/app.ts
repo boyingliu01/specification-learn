@@ -4,13 +4,22 @@ import { openDb, type Db } from './storage/db.js';
 import {
   QuestionRepository, AttemptRepository, MemoryRepository, RecheckRepository, CheckinRepository,
   AuditRepository, IdempotencyRepository, NonceRepository, UserDeletedRepository,
+  NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
+  ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService } from './services/practice-service.js';
 import { StatsService } from './services/stats-service.js';
 import { RecheckService } from './services/recheck-service.js';
+import { NotificationService } from './services/notification-service.js';
+import { FeynmanService } from './services/feynman-service.js';
+import { Scheduler, type RunResult } from './scheduler/scheduler.js';
+import { LogNotifier } from './notifier/log-notifier.js';
+import { DingTalkNotifier } from './notifier/dingtalk.js';
+import type { Notifier } from './notifier/types.js';
 import { verifyGatewaySignature, type Identity, type Role } from './auth/auth.js';
 import { checkIdempotency, completeIdempotency, hashBody } from './http/idempotency.js';
+import { hmacUser } from './crypto.js';
 
 export interface AppDeps {
   config?: Partial<AppConfig>;
@@ -26,8 +35,9 @@ declare module 'fastify' {
 
 const PUBLIC_ROUTES = new Set(['GET /api/health']);
 
-export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
-  const config: AppConfig = { ...envConfig(), ...deps.config };
+export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; notifier: Notifier; scheduler: Scheduler } {
+  const base = envConfig();
+  const config: AppConfig = { ...base, ...deps.config };
   const db = deps.db ?? openDb(config.dbPath);
   const questions = new QuestionRepository(db);
   const attempts = new AttemptRepository(db);
@@ -37,18 +47,34 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
   const audit = new AuditRepository(db);
   const idempotency = new IdempotencyRepository(db);
   const nonces = new NonceRepository(db);
-  const deleted = new UserDeletedRepository(db);
+  const deleted = new UserDeletedRepository(db, (uid) => hmacUser(config.tombstoneSalt, uid));
+  const notificationLog = new NotificationLogRepository(db);
+  const preferences = new UserPreferenceRepository(db);
+  const feynmanRepo = new FeynmanRepository(db);
+  const examPasses = new ExamPassRepository(db);
+  const draws = new ExamDrawRepository(db);
+  const schedules = new RecheckScheduleRepository(db);
+  const schedulerRuns = new SchedulerRunRepository(db);
+
+  const notifier: Notifier = config.dingtalk.webhook
+    ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
+    : new LogNotifier();
 
   const questionService = new QuestionService(questions, audit, config.clock);
   const practiceService = new PracticeService({
     questions, attempts, memory, checkins, deleted, audit, clock: config.clock,
-    maxAnswersPerQuestionPerDay: config.limits.maxAnswersPerQuestionPerDay,
+    maxAnswersPerQuestionPerDay: config.limits.maxAnswersPerQuestionPerDay, timezone: config.timezone,
   });
-  const statsService = new StatsService(attempts, questions, memory, config.clock, config.limits.aggregateMinUsers);
+  const statsService = new StatsService(attempts, questions, memory, config.clock, config.limits.aggregateMinUsers, config.timezone, deleted);
   const recheckService = new RecheckService(rechecks, questions, audit, config.clock);
+  const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
+  const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
+  const scheduler = new Scheduler({
+    config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
+    schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
+  });
 
   const app = Fastify({ logger: false, bodyLimit: config.limits.importMaxBytes });
-
   app.decorateRequest('identity', null);
 
   app.addHook('preParsing', async (request, _reply, payload) => {
@@ -64,53 +90,47 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     const target = canonicalTarget(raw.url ?? request.url);
     const method = request.method;
     if (PUBLIC_ROUTES.has(`${method} ${target.split('?')[0]}`)) return;
-    if (!request.routeOptions?.url) {
-      return reply.code(404).send({ error: '未找到路由' });
-    }
+    if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
     const now = config.clock.now();
     const sigHeader = request.headers['x-gateway-sig'];
     const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
     const uid = request.headers['x-user-id'];
     const role = request.headers['x-role'];
-    const body = (request as any).rawBody ?? '';
-
+    const body = request.rawBody ?? '';
     if (config.gatewaySecret) {
       const check = verifyGatewaySignature({
-        header: sig,
-        method,
-        target,
-        userId: Array.isArray(uid) ? uid[0] : uid,
-        role: Array.isArray(role) ? role[0] : role,
-        body,
-        secret: config.gatewaySecret,
-        previousSecret: process.env.GATEWAY_SECRET_PREV,
-        now,
+        header: sig, method, target,
+        userId: Array.isArray(uid) ? uid[0] : uid, role: Array.isArray(role) ? role[0] : role,
+        body, secret: config.gatewaySecret, previousSecret: process.env.GATEWAY_SECRET_PREV, now,
         claimNonce: (nonce, exp) => nonces.claim(nonce, exp),
       });
-      if (!check.ok) {
-        return reply.code(401).send({ error: '未认证', reason: check.reason });
-      }
+      if (!check.ok) return reply.code(401).send({ error: '未认证', reason: check.reason });
     }
     const userId = Array.isArray(uid) ? uid[0] : uid;
     const roleVal = Array.isArray(role) ? role[0] : role;
     if (!userId || (roleVal !== 'learner' && roleVal !== 'editor' && roleVal !== 'admin')) {
       return reply.code(401).send({ error: '缺少或非法的身份头' });
     }
-    const parsedRole = roleVal as Role;
-    if (config.gatewaySecret && !sig) {
-      return reply.code(401).send({ error: '请求必须携带网关签名' });
-    }
-    request.identity = { userId, role: parsedRole };
+    if (config.gatewaySecret && !sig) return reply.code(401).send({ error: '请求必须携带网关签名' });
+    request.identity = { userId, role: roleVal as Role };
   });
 
   const requireRole = (roles: Role[]) => async (request: FastifyRequest, reply: FastifyReply) => {
     if (!request.identity) return reply.code(401).send({ error: '未认证' });
     if (!roles.includes(request.identity.role)) return reply.code(403).send({ error: '权限不足' });
   };
+  const selfOrAdmin = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { user_id } = request.params as { user_id: string };
+    if (!request.identity) return reply.code(401).send({ error: '未认证' });
+    if (request.identity.userId !== user_id && request.identity.role !== 'admin') {
+      return reply.code(404).send({ error: '用户不存在' });
+    }
+    return undefined;
+  };
 
   app.get('/api/health', async () => ({ ok: true }));
 
-  // ---------- Questions (admin) ----------
+  // ---------- Questions ----------
   app.post('/api/questions', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const id = request.identity!;
     const bodyHash = hashBody(request.body);
@@ -123,7 +143,6 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     completeIdempotency(idempotency, request, id.userId, 'POST /api/questions', out);
     return reply.code(201).send(out);
   });
-
   app.get('/api/questions', { preHandler: requireRole(['admin', 'editor']) }, async (request) => {
     const q = request.query as Record<string, string | undefined>;
     const list = questionService.list({
@@ -132,28 +151,32 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     });
     return { questions: list, total: list.length };
   });
-
+  app.get('/api/questions/pending', { preHandler: requireRole(['admin']) }, async (request) => {
+    const q = request.query as { status?: string };
+    const status = q.status === 'review' ? 'review' : q.status === 'draft' ? 'draft' : undefined;
+    const list = status
+      ? questionService.list({ status })
+      : [...questionService.list({ status: 'draft' }), ...questionService.list({ status: 'review' })];
+    return { questions: list, total: list.length };
+  });
   app.get('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const q = questionService.get(id);
     if (!q) return reply.code(404).send({ error: '题目不存在' });
     return { question: q };
   });
-
   app.patch('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const result = questionService.update(id, request.body as Record<string, unknown>, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return { question: result.value };
   });
-
   app.delete('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const result = questionService.remove(id, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return reply.code(204).send();
   });
-
   app.post('/api/questions/import', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const body = request.body as unknown;
     const items = Array.isArray(body) ? body : (body as { questions?: unknown[] })?.questions;
@@ -165,18 +188,24 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     if (!result.ok) return reply.code(result.status).send({ error: result.error, errors: result.errors });
     return reply.code(201).send(result.value);
   });
+  const transitionRoute = (target: 'review' | 'published' | 'retired') => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    const result = questionService.update(id, { status: target }, request.identity!.userId);
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return { question: result.value };
+  };
+  app.post('/api/questions/:id/review', { preHandler: requireRole(['admin']) }, transitionRoute('review'));
+  app.post('/api/questions/:id/publish', { preHandler: requireRole(['admin']) }, transitionRoute('published'));
+  app.post('/api/questions/:id/retire', { preHandler: requireRole(['admin']) }, transitionRoute('retired'));
 
-  // ---------- Practice (learner) ----------
+  // ---------- Practice ----------
   app.get('/api/practice/today', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
     const q = request.query as { user_id?: string; limit?: string };
     const userId = q.user_id ?? request.identity!.userId;
-    if (userId !== request.identity!.userId && request.identity!.role !== 'admin') {
-      return reply.code(403).send({ error: '权限不足' });
-    }
+    if (userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(403).send({ error: '权限不足' });
     const limit = Math.min(10, Math.max(1, Number(q.limit ?? 1)));
     return practiceService.today(userId, limit);
   });
-
   app.post('/api/practice/attempts', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
     const identity = request.identity!;
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -187,27 +216,25 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     const idem = checkIdempotency({ repo: idempotency, request, reply, userId: identity.userId, route: 'POST /api/practice/attempts', bodyHash, required: true, now });
     if (idem.hit) return reply;
     const questionId = typeof body.question_id === 'string' ? body.question_id : '';
-    if (!questionId) { idempotency.delete(identity.userId, 'POST /api/practice/attempts', String(request.headers['idempotency-key'])); return reply.code(400).send({ error: 'question_id 必填' }); }
+    const key = String(request.headers['idempotency-key']);
+    if (!questionId) { idempotency.delete(identity.userId, 'POST /api/practice/attempts', key); return reply.code(400).send({ error: 'question_id 必填' }); }
     const question = questionService.get(questionId);
     if (!question || question.status !== 'published') {
-      idempotency.delete(identity.userId, 'POST /api/practice/attempts', String(request.headers['idempotency-key']));
+      idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(404).send({ error: '题目不存在' });
     }
     const limit = 5;
     if (!practiceService.isInTodayQueue(targetUser, questionId, limit)) {
-      idempotency.delete(identity.userId, 'POST /api/practice/attempts', String(request.headers['idempotency-key']));
+      idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(403).send({ error: '该题不在当前队列中' });
     }
     const result = practiceService.attempt({
-      userId: targetUser,
-      questionId,
-      answer: (body.answer as string | string[] | undefined) ?? '',
+      userId: targetUser, questionId, answer: (body.answer as string | string[] | undefined) ?? '',
       latencyMs: typeof body.latency_ms === 'number' ? body.latency_ms : 0,
-      source: typeof body.source === 'string' ? body.source : 'micro',
-      limit,
+      source: typeof body.source === 'string' ? body.source : 'micro', limit,
     });
     if (!result.ok) {
-      idempotency.delete(identity.userId, 'POST /api/practice/attempts', String(request.headers['idempotency-key']));
+      idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(result.status).send({ error: result.error });
     }
     completeIdempotency(idempotency, request, identity.userId, 'POST /api/practice/attempts', result.value);
@@ -215,30 +242,48 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
   });
 
   // ---------- User data ----------
-  const selfOrAdmin = async (request: FastifyRequest, reply: FastifyReply) => {
-    const { user_id } = request.params as { user_id: string };
-    if (!request.identity) { return reply.code(401).send({ error: '未认证' }); }
-    if (request.identity.userId !== user_id && request.identity.role !== 'admin') {
-      return reply.code(404).send({ error: '用户不存在' });
-    }
-    return undefined;
-  };
-
   app.get('/api/users/:user_id/progress', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
     const { user_id } = request.params as { user_id: string };
     return statsService.progress(user_id);
   });
-
   app.get('/api/users/:user_id/wrong-questions', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
     const { user_id } = request.params as { user_id: string };
     return { questions: statsService.progress(user_id).wrongQuestions };
   });
-
   app.get('/api/users/:user_id/memory', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
     const { user_id } = request.params as { user_id: string };
     return { memory: statsService.progress(user_id).memory };
   });
+  app.get('/api/users/:user_id/preferences', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
+    const { user_id } = request.params as { user_id: string };
+    const pref = preferences.get(user_id);
+    return {
+      user_id,
+      push_enabled: pref ? pref.pushEnabled : true,
+      push_time: pref ? pref.pushTime : config.scheduler.dailyTime,
+      weekly_limit: pref ? pref.weeklyLimit : config.scheduler.weeklyLimitDefault,
+      quiet_hours: pref ? pref.quietHours : null,
+    };
+  });
+  app.put('/api/users/:user_id/preferences', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const body = (request.body ?? {}) as { push_enabled?: boolean; push_time?: string; weekly_limit?: number; quiet_hours?: string | null };
+    const current = preferences.get(user_id);
+    const pushEnabled = body.push_enabled ?? current?.pushEnabled ?? true;
+    const pushTime = body.push_time ?? current?.pushTime ?? config.scheduler.dailyTime;
+    const weeklyLimit = body.weekly_limit ?? current?.weeklyLimit ?? config.scheduler.weeklyLimitDefault;
+    const quietHours = body.quiet_hours === undefined ? (current?.quietHours ?? null) : body.quiet_hours;
+    if (typeof pushEnabled !== 'boolean') return reply.code(400).send({ error: 'push_enabled 必须为布尔值' });
+    if (typeof pushTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pushTime)) return reply.code(400).send({ error: 'push_time 格式应为 HH:mm' });
+    if (!Number.isInteger(weeklyLimit) || weeklyLimit < 0 || weeklyLimit > 50) return reply.code(400).send({ error: 'weekly_limit 应为 0-50 整数' });
+    if (quietHours !== null && (typeof quietHours !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(quietHours))) {
+      return reply.code(400).send({ error: 'quiet_hours 格式应为 HH:mm-HH:mm' });
+    }
+    preferences.upsert({ userId: user_id, pushEnabled, pushTime, weeklyLimit, quietHours, updatedAt: config.clock.now().toISOString() });
+    return { user_id, push_enabled: pushEnabled, push_time: pushTime, weekly_limit: weeklyLimit, quiet_hours: quietHours };
+  });
 
+  // DELETE: full v2 cascade + tombstone HMAC
   app.delete('/api/users/:user_id/data', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
     const { user_id } = request.params as { user_id: string };
     const now = config.clock.now().toISOString();
@@ -247,28 +292,38 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     memory.deleteByUser(user_id);
     rechecks.deleteByUser(user_id);
     checkins.deleteByUser(user_id);
+    notificationLog.deleteByUser(user_id);
+    feynmanRepo.deleteByUser(user_id);
+    preferences.deleteByUser(user_id);
+    examPasses.deleteByUser(user_id);
+    draws.deleteByUser(user_id);
+    schedules.removeUserFromSchedules(user_id, now);
     db.prepare('DELETE FROM idempotency WHERE user_id = ?').run(user_id);
     if (!wasDeleted) {
-      const alias = `deleted:${Buffer.from(user_id).toString('base64url').slice(0, 12)}`;
-      deleted.mark(user_id, now, alias);
+      const alias = deleted.mark(user_id, now);
       audit.pseudonymizeUser(user_id, alias);
       audit.append(alias, 'user.data.delete', alias, { at: now }, now);
     }
     return reply.code(204).send();
   });
+  app.post('/api/users/:user_id/restore', { preHandler: requireRole(['admin']) }, async (request) => {
+    const { user_id } = request.params as { user_id: string };
+    const restored = deleted.restore(user_id);
+    audit.append(request.identity!.userId, 'user.data.restore', user_id, { restored }, config.clock.now().toISOString());
+    return { restored };
+  });
 
-  // ---------- Stats (admin) ----------
+  // ---------- Stats ----------
   app.get('/api/stats/overview', { preHandler: requireRole(['admin']) }, async () => statsService.overview());
   app.get('/api/stats/dimensions', { preHandler: requireRole(['admin']) }, async () => ({ dimensions: statsService.dimensions() }));
   app.get('/api/stats/must-know', { preHandler: requireRole(['admin']) }, async () => statsService.mustKnow());
   app.get('/api/stats/hardest', { preHandler: requireRole(['admin']) }, async () => ({ hardest: statsService.hardest() }));
-
   app.get('/api/admin/audit', { preHandler: requireRole(['admin']) }, async (request) => {
     const q = request.query as { limit?: string };
     return { entries: audit.list(Math.min(500, Math.max(1, Number(q.limit ?? 100)))) };
   });
 
-  // ---------- Recheck (admin) ----------
+  // ---------- Recheck (v1 manual) ----------
   app.post('/api/recheck', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const body = (request.body ?? {}) as { user_id?: string; question_ids?: string[]; scheduled_at?: string };
     const result = recheckService.create({
@@ -277,12 +332,137 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return reply.code(201).send(result.value);
   });
-
   app.get('/api/recheck/:id', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const task = recheckService.get(Number(id));
     if (!task) return reply.code(404).send({ error: '任务不存在' });
     return task;
+  });
+
+  // ---------- Exam pass / recheck schedule (v2) ----------
+  app.post('/api/exams/passes', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { user_id?: string; passed_at?: string };
+    if (!body.user_id) return reply.code(400).send({ error: 'user_id 必填' });
+    const passedAt = body.passed_at ?? config.clock.now().toISOString();
+    examPasses.mark(body.user_id, passedAt);
+    audit.append(request.identity!.userId, 'exam.pass', body.user_id, { passedAt }, config.clock.now().toISOString());
+    return reply.code(201).send({ user_id: body.user_id, passed_at: passedAt });
+  });
+  app.delete('/api/exams/passes/:user_id', { preHandler: requireRole(['admin']) }, async (request) => {
+    const { user_id } = request.params as { user_id: string };
+    examPasses.revoke(user_id);
+    audit.append(request.identity!.userId, 'exam.pass.revoke', user_id, {}, config.clock.now().toISOString());
+    return { revoked: true };
+  });
+  app.post('/api/recheck/schedule', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { months?: number; ratio?: number; window_days?: number; user_ids?: string[]; run_at?: string };
+    const now = config.clock.now();
+    const months = Number.isFinite(body.months) ? Number(body.months) : config.recheck.defaultMonths;
+    const ratio = Math.min(0.2, Math.max(0.1, Number.isFinite(body.ratio) ? Number(body.ratio) : config.recheck.defaultRatio));
+    const windowDays = Number.isFinite(body.window_days) ? Number(body.window_days) : config.recheck.drawWindowDays;
+    const runAt = body.run_at ? new Date(body.run_at).toISOString() : now.toISOString();
+    let eligible: string[];
+    if (Array.isArray(body.user_ids)) {
+      eligible = body.user_ids.filter((u) => u && !deleted.isDeleted(u));
+    } else {
+      const cutoff = new Date(now.getTime());
+      cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+      eligible = examPasses.all()
+        .filter((p) => new Date(p.passedAt).getTime() <= cutoff.getTime() && !deleted.isDeleted(p.userId))
+        .map((p) => p.userId);
+    }
+    const localMonth = new Intl.DateTimeFormat('en-CA', { timeZone: config.timezone, year: 'numeric', month: '2-digit' }).format(now);
+    const picked: string[] = [];
+    for (const userId of eligible) {
+      if (draws.countForMonth(localMonth, userId) >= config.recheck.maxDrawsPerMonth) continue;
+      if (draws.activeFor(localMonth, userId)) { continue; }
+
+      if (config.random() <= ratio) picked.push(userId);
+    }
+    const id = schedules.insert({ runAt, windowDays, ratio, pickedUsers: picked, createdAt: now.toISOString() });
+    audit.append(request.identity!.userId, 'recheck.schedule', String(id), { months, ratio, eligible: eligible.length, picked: picked.length }, now.toISOString());
+    return reply.code(201).send({ id, run_at: runAt, window_days: windowDays, ratio, eligible: eligible.length, picked });
+  });
+  app.get('/api/recheck/schedule', { preHandler: requireRole(['admin']) }, async () => ({ schedules: schedules.list() }));
+
+  // ---------- Notifications ----------
+  app.post('/api/notifications/send', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { user_id?: string; user_ids?: string[]; audience?: string; kind?: string; title?: string; body?: string; link?: string };
+    const kind = body.kind as 'daily' | 'recheck' | 'reminder' | 'system' | undefined;
+    if (!kind || !['daily', 'recheck', 'reminder', 'system'].includes(kind)) return reply.code(400).send({ error: 'kind 非法' });
+    const users = Array.isArray(body.user_ids) ? body.user_ids : body.user_id ? [body.user_id] : [];
+    if (users.length === 0 && body.audience === 'all') {
+      const all = preferences.all().map((p) => p.userId);
+      for (const u of all) {
+        const out = await notifications.send({ userId: u, kind, title: body.title ?? '', body: body.body ?? '', link: body.link }, { actor: request.identity!.userId });
+        if (out.status === 'failed' && out.error && (out.error.includes('link') || out.error.includes('title') || out.error.includes('body'))) {
+          return reply.code(400).send({ error: out.error });
+        }
+      }
+      return { audience: 'all', sent_to: all.length };
+    }
+    if (users.length === 0) return reply.code(400).send({ error: 'user_id/user_ids 必填' });
+    const results = [];
+    for (const u of users) {
+      const out = await notifications.send({ userId: u, kind, title: body.title ?? '', body: body.body ?? '', link: body.link }, { actor: request.identity!.userId });
+      if (out.status === 'failed' && out.error && ['title', 'body', 'link', 'kind', 'user_id'].some((k) => out.error!.includes(k))) {
+        return reply.code(400).send({ error: out.error });
+      }
+      results.push({ user_id: u, ...out });
+    }
+    return { results };
+  });
+  app.get('/api/notifications/log', { preHandler: requireRole(['admin']) }, async (request) => {
+    const q = request.query as { user_id?: string; limit?: string };
+    const limit = Math.min(500, Math.max(1, Number(q.limit ?? 100)));
+    if (q.user_id) return { log: notificationLog.byUser(q.user_id, limit) };
+    return { log: notificationLog.byUser('', limit) };
+  });
+
+  // ---------- Scheduler ----------
+  app.get('/api/scheduler/status', { preHandler: requireRole(['admin']) }, async () => scheduler.status());
+  app.post('/api/scheduler/run', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { task?: string };
+    const task = body.task ?? 'all';
+    let result: RunResult | RunResult[];
+    if (task === 'daily') result = await scheduler.runDaily();
+    else if (task === 'due') result = await scheduler.runDue();
+    else if (task === 'recheck') result = await scheduler.runRecheck();
+    else if (task === 'all') result = await scheduler.runAll();
+    else return reply.code(400).send({ error: 'task 非法' });
+    return { result };
+  });
+
+  // ---------- Feynman ----------
+  app.post('/api/feynman/submissions', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const identity = request.identity!;
+    const body = (request.body ?? {}) as { user_id?: string; question_id?: string; answer_text?: string };
+    const targetUser = body.user_id ?? identity.userId;
+    if (targetUser !== identity.userId && identity.role !== 'admin') return reply.code(403).send({ error: '权限不足' });
+    if (deleted.isDeleted(targetUser)) return reply.code(404).send({ error: '用户不存在' });
+    const result = feynmanService.submit({ userId: targetUser, questionId: body.question_id ?? '', answerText: body.answer_text ?? '' });
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return reply.code(201).send(result.value);
+  });
+  app.get('/api/feynman/review-queue', { preHandler: requireRole(['admin']) }, async () => ({ queue: feynmanService.reviewQueue() }));
+  app.get('/api/feynman/submissions/:id', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const s = feynmanService.get(Number(id)) as { userId?: string } | undefined;
+    if (!s) return reply.code(404).send({ error: '提交不存在' });
+    if (s.userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(404).send({ error: '提交不存在' });
+    return s;
+  });
+  app.post('/api/feynman/submissions/:id/review', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { pass?: boolean; note?: string };
+    if (typeof body.pass !== 'boolean') return reply.code(400).send({ error: 'pass 必填' });
+    const result = feynmanService.review(Number(id), body.pass, body.note, request.identity!.userId);
+    if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    return result.value;
+  });
+  app.get('/api/feynman/:user_id/stats', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
+    const { user_id } = request.params as { user_id: string };
+    return feynmanService.stats(user_id);
   });
 
   app.setErrorHandler(async (error: FastifyError, _request, reply) => {
@@ -291,7 +471,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     return reply.code(status >= 400 && status < 600 ? status : 500).send({ error: error.message });
   });
 
-  return { app, db };
+  return { app, db, notifier, scheduler };
 }
 
 /** Canonicalize request target: path + sorted query params (stable for HMAC). */

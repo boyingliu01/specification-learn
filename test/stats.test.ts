@@ -7,10 +7,10 @@ describe('stats / user data / recheck', () => {
     ctx = setupTestApp();
     await seedPublished(ctx, { id: 'mq-1', must_know: true, dimension: '审批流程' });
     await seedPublished(ctx, { id: 'nq-1', must_know: false, dimension: '数据安全' });
-    for (let i = 1; i <= 6; i += 1) {
+    for (let i = 1; i <= 12; i += 1) {
       const r = await inject(ctx, {
         method: 'POST', url: '/api/practice/attempts', user: `u${i}`, role: 'learner',
-        body: { user_id: `u${i}`, question_id: i <= 3 ? 'mq-1' : 'nq-1', answer: i % 2 === 0 ? 'B' : 'A' },
+        body: { user_id: `u${i}`, question_id: i <= 6 ? 'mq-1' : 'nq-1', answer: i % 2 === 0 ? 'B' : 'A' },
         headers: { 'idempotency-key': `k-${i}` },
       });
       expect(r.statusCode).toBe(200);
@@ -21,9 +21,9 @@ describe('stats / user data / recheck', () => {
   it('overview counts attempts and users', async () => {
     const r = await inject(ctx, { method: 'GET', url: '/api/stats/overview', user: 'admin', role: 'admin' });
     expect(r.statusCode).toBe(200);
-    expect(r.json().totalAttempts).toBe(6);
-    expect(r.json().totalUsers).toBe(6);
-    expect(r.json().activeUsers7d).toBe(6);
+    expect(r.json().totalAttempts).toBe(12);
+    expect(r.json().totalUsers).toBe(12);
+    expect(r.json().activeUsers7d).toBe(12);
   });
 
   it('dimensions and hardest respect min sample', async () => {
@@ -37,7 +37,7 @@ describe('stats / user data / recheck', () => {
     const r = await inject(ctx, { method: 'GET', url: '/api/stats/must-know', user: 'admin', role: 'admin' });
     expect(r.json().totalMustKnow).toBe(1);
     expect(r.json().covered).toBe(1);
-    expect(r.json().passRate).toBe(0.3333);
+    expect(r.json().passRate).toBe(0.5);
   });
 
   it('personal data is self-only or admin (404 cross-user)', async () => {

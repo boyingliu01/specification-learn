@@ -7,6 +7,8 @@ export const SECRET = 'test-secret';
 export interface TestCtx {
   app: ReturnType<typeof buildApp>['app'];
   db: ReturnType<typeof buildApp>['db'];
+  notifier: ReturnType<typeof buildApp>['notifier'];
+  scheduler: ReturnType<typeof buildApp>['scheduler'];
   clock: ReturnType<typeof fixedClock>;
   headers: (user: string, role: Role, method: string, target: string, body?: unknown) => Record<string, string>;
   close: () => Promise<void>;
@@ -14,7 +16,13 @@ export interface TestCtx {
 
 export function setupTestApp(startIso = '2026-12-26T00:00:00.000Z'): TestCtx {
   const clock = fixedClock(startIso);
-  const { app, db } = buildApp({ config: { clock, dbPath: ':memory:', gatewaySecret: SECRET } });
+  const { app, db, notifier, scheduler } = buildApp({
+    config: {
+      clock, dbPath: ':memory:', gatewaySecret: SECRET,
+      auditSalt: 'test-audit-salt', tombstoneSalt: 'test-tombstone-salt',
+      timezone: 'Asia/Shanghai', random: () => 0,
+    },
+  });
   const headers = (user: string, role: Role, method: string, target: string, body?: unknown) => {
     const raw = body === undefined ? '' : JSON.stringify(body);
     const canonical = target.includes('?')
@@ -29,7 +37,7 @@ export function setupTestApp(startIso = '2026-12-26T00:00:00.000Z'): TestCtx {
     return createSignedHeaders({ secret: SECRET, userId: user, role, method, target: canonical, body: raw, ts: clock.now().getTime() });
   };
   return {
-    app, db, clock, headers,
+    app, db, notifier, scheduler, clock, headers,
     close: async () => { await app.close(); db.close(); },
   };
 }

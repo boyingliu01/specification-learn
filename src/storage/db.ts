@@ -90,13 +90,85 @@ export function migrate(db: Db): void {
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS user_deleted (
-      user_id TEXT PRIMARY KEY,
-      deleted_at TEXT NOT NULL,
-      alias TEXT NOT NULL
+      user_id_key TEXT PRIMARY KEY,
+      alias TEXT NOT NULL,
+      deleted_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS nonce (
       nonce TEXT PRIMARY KEY,
       expires_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS notification_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      business_date TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      error TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_sent
+      ON notification_log(user_id, kind, business_date) WHERE status = 'sent';
+    CREATE INDEX IF NOT EXISTS idx_notification_user ON notification_log(user_id);
+    CREATE TABLE IF NOT EXISTS user_preference (
+      user_id TEXT PRIMARY KEY,
+      push_enabled INTEGER NOT NULL DEFAULT 1,
+      push_time TEXT NOT NULL DEFAULT '09:00',
+      weekly_limit INTEGER NOT NULL DEFAULT 7,
+      quiet_hours TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS feynman_submission (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      answer_text TEXT NOT NULL,
+      business_date TEXT NOT NULL,
+      sampled INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewer TEXT,
+      review_note TEXT,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_feynman_user ON feynman_submission(user_id);
+    CREATE TABLE IF NOT EXISTS exam_pass (
+      user_id TEXT NOT NULL,
+      passed_at TEXT NOT NULL,
+      PRIMARY KEY (user_id)
+    );
+    CREATE TABLE IF NOT EXISTS exam_draw (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      local_month TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      question_ids_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_draw_active
+      ON exam_draw(local_month, user_id) WHERE status <> 'invalid';
+    CREATE TABLE IF NOT EXISTS recheck_schedule (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_at TEXT NOT NULL,
+      window_days INTEGER NOT NULL,
+      ratio REAL NOT NULL,
+      picked_users_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      executed INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS scheduler_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running',
+      lease_expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 1,
+      result_json TEXT,
+      started_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_scheduler_task_day ON scheduler_runs(task, local_date);
   `);
 }
