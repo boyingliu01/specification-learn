@@ -25,6 +25,7 @@ declare module 'fastify' {
 }
 
 const PUBLIC_ROUTES = new Set(['GET /api/health']);
+const AUTH_EXEMPT = new Set(['GET /api/health']);
 
 export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
   const config: AppConfig = { ...envConfig(), ...deps.config };
@@ -61,9 +62,12 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
 
   app.addHook('preHandler', async (request, reply) => {
     const raw = request.raw;
-    const target = raw.url ?? request.url;
+    const target = canonicalTarget(raw.url ?? request.url);
     const method = request.method;
     if (PUBLIC_ROUTES.has(`${method} ${target.split('?')[0]}`)) return;
+    if (!request.routeOptions?.url) {
+      return reply.code(404).send({ error: '未找到路由' });
+    }
     const now = config.clock.now();
     const sigHeader = request.headers['x-gateway-sig'];
     const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
@@ -94,8 +98,8 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
       return reply.code(401).send({ error: '缺少或非法的身份头' });
     }
     const parsedRole = roleVal as Role;
-    if (parsedRole === 'admin' && config.gatewaySecret && !sig) {
-      return reply.code(401).send({ error: '管理员请求必须携带网关签名' });
+    if (config.gatewaySecret && !sig) {
+      return reply.code(401).send({ error: '请求必须携带网关签名' });
     }
     request.identity = { userId, role: parsedRole };
   });
@@ -244,6 +248,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
     memory.deleteByUser(user_id);
     rechecks.deleteByUser(user_id);
     checkins.deleteByUser(user_id);
+    db.prepare('DELETE FROM idempotency WHERE user_id = ?').run(user_id);
     if (!wasDeleted) {
       const alias = `deleted:${Buffer.from(user_id).toString('base64url').slice(0, 12)}`;
       deleted.mark(user_id, now, alias);
@@ -288,4 +293,15 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db } {
   });
 
   return { app, db };
+}
+
+/** Canonicalize request target: path + sorted query params (stable for HMAC). */
+export function canonicalTarget(url: string): string {
+  const idx = url.indexOf('?');
+  if (idx === -1) return url;
+  const path = url.slice(0, idx);
+  const params = new URLSearchParams(url.slice(idx + 1));
+  const sorted = [...params.entries()].sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
+  const qs = new URLSearchParams(sorted).toString();
+  return qs ? `${path}?${qs}` : path;
 }

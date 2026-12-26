@@ -17,7 +17,16 @@ export function setupTestApp(startIso = '2026-12-26T00:00:00.000Z'): TestCtx {
   const { app, db } = buildApp({ config: { clock, dbPath: ':memory:', gatewaySecret: SECRET } });
   const headers = (user: string, role: Role, method: string, target: string, body?: unknown) => {
     const raw = body === undefined ? '' : JSON.stringify(body);
-    return createSignedHeaders({ secret: SECRET, userId: user, role, method, target, body: raw, ts: clock.now().getTime() });
+    const canonical = target.includes('?')
+      ? (() => {
+          const idx = target.indexOf('?');
+          const params = new URLSearchParams(target.slice(idx + 1));
+          const sorted = [...params.entries()].sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
+          const qs = new URLSearchParams(sorted).toString();
+          return qs ? `${target.slice(0, idx)}?${qs}` : target.slice(0, idx);
+        })()
+      : target;
+    return createSignedHeaders({ secret: SECRET, userId: user, role, method, target: canonical, body: raw, ts: clock.now().getTime() });
   };
   return {
     app, db, clock, headers,

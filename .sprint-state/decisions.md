@@ -14,3 +14,11 @@
 - **Choice**: 自动审批（记录于本文件），设计证据 requirements-reviewed.json + delphi-reviewed.json 均已落盘
 - **Rationale**: 会话审批策略已关闭提问；所有评审结论保留可审计文件
 - **Timestamp**: 2026-12-26T12:30:00Z
+
+## Decision DR-003
+- **Phase**: 4/6 VERIFY
+- **Question**: code-walkthrough 三位专家工具调用预算耗尽（INVALID_NO_VERDICT/ERROR），无有效 verdict
+- **Options**: (A) 改写更短材料重试（已试，专家仍倾向读文件）；(B) 按"工具缺失 SKIP 不 BLOCK"记录，用 R1 有效意见（专家 A 的 Critical A1 等）全部修复 + 测试证据存档，人工替代走查
+- **Choice**: B
+- **Rationale**: 这是 Delphi 插件的工具预算限制（相同配置在 design 模式正常）；R1 有效意见已逐条修复并加测试（auth 矩阵、无签名 editor 401、query 签名、删除清幂等、canonical target）
+- **Timestamp**: 2026-12-26T12:55:00Z

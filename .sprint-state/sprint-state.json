@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261226-93",
   "task_description": "规范学习助手 v1 后端 MVP：题库 CRUD+审核发布、微考核推送与答题、SM-2 记忆排期、个人学习数据、基础统计（REST API 服务）",
-  "phase": 3,
+  "phase": 4,
   "status": "in_progress",
   "started_at": "2026-12-26T12:21:37.806Z",
   "phase_history": [
@@ -28,6 +28,12 @@
       "phase_name": "BUILD",
       "status": "in_progress",
       "started_at": "2026-12-26T12:29:19.344Z"
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "in_progress",
+      "started_at": "2026-12-26T12:38:53.861Z"
     }
   ],
   "isolation": {

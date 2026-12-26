@@ -1,0 +1,27 @@
+{
+  "alignment_status": "PASS",
+  "head_commit": "bdee7c847dc78a96e0772d630fb0e3231d4d4911",
+  "spec_hash": "dce7f6716d53e67ad618a4cd7946e04d871bc84615cdf58a85e20a41b28b9361",
+  "req_test_mapping": {
+    "REQ-001": "test/questions.test.ts",
+    "REQ-002": "test/practice.test.ts",
+    "REQ-003": "test/domain.test.ts + test/practice.test.ts",
+    "REQ-004": "test/stats.test.ts",
+    "REQ-005": "test/stats.test.ts + test/domain.test.ts",
+    "REQ-006": "test/auth.test.ts",
+    "REQ-007": "test/practice.test.ts",
+    "REQ-008": "test/stats.test.ts"
+  },
+  "ac_assertion_mapping": {
+    "AC-001": "covered",
+    "AC-002": "covered",
+    "AC-003": "covered",
+    "AC-004": "covered",
+    "AC-005": "covered",
+    "AC-006": "covered",
+    "AC-007": "covered",
+    "AC-008": "covered",
+    "AC-009": "covered"
+  },
+  "timestamp": "2026-12-26T12:48:10.740064Z"
+}
