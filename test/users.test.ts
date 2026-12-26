@@ -75,6 +75,11 @@ describe('users / identity resolution (v5)', () => {
     const blocked = await inject(ctx, { method: 'GET', url: '/api/admin/audit', user: 'd1', role: 'learner' });
     expect(blocked.statusCode).toBe(403);
     expect(blocked.json().error).toBe('account_deleted');
+    // tombstone bypass is self-only: deleted user cannot delete/read another user's data
+    const crossDelete = await inject(ctx, { method: 'DELETE', url: '/api/users/u2/data', user: 'd1', role: 'learner' });
+    expect(crossDelete.statusCode).toBe(403);
+    const crossRead = await inject(ctx, { method: 'GET', url: '/api/users/u2/progress', user: 'd1', role: 'learner' });
+    expect(crossRead.statusCode).toBe(403);
     const revive = await inject(ctx, { method: 'POST', url: '/api/users/register', user: 'admin', role: 'admin', body: { union_id: 'd1' } });
     expect(revive.statusCode).toBe(201);
     expect((await inject(ctx, { method: 'GET', url: '/api/practice/today', user: 'd1', role: 'learner' })).statusCode).toBe(200);

@@ -132,8 +132,9 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     }
     if (config.gatewaySecret && !sig) return reply.code(401).send({ error: '请求必须携带网关签名' });
     const pathName = target.split('?')[0] ?? '';
-    const isSelfDeleteData = method === 'DELETE' && pathName === `/api/users/${encodeURIComponent(userId)}/data`;
-    const isSelfReadData = method === 'GET' && (pathName.startsWith(`/api/users/${encodeURIComponent(userId)}/`) || pathName === '/api/practice/today');
+    const selfPrefix = `/api/users/${encodeURIComponent(userId)}/`;
+    const isSelfDeleteData = method === 'DELETE' && pathName === `${selfPrefix}data`;
+    const isSelfReadData = method === 'GET' && (pathName.startsWith(selfPrefix) || pathName === '/api/practice/today');
     const eff = userService.effectiveRole(userId, roleVal as string);
     if (!eff.ok) {
       if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {

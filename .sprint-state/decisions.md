@@ -2,12 +2,24 @@
 
 ## Decision DR-701
 - **Phase**: 2/6 DESIGN
-- **Question**: Delphi v5 设计 7 轮（R1: 1 REQUEST_CHANGES；R2: 1 APPROVED + 5 Major；R3: SEC-1 Critical（未注册回退 header role 提权链）；R4: A-1/SEC-1/2 Critical（角色权威、bootstrap、legacy 旁路）；R5: F1/SEC-1 Critical（deleted→learner 矛盾、墓碑硬拒绝）；R7: 3/3 APPROVED 100%）
-- **Choice**: 逐轮闭环并落盘 §7–§11；R7 三席 APPROVED 后进入 BUILD
+- **Question**: Delphi v5 设计 7 轮 Critical（身份提权链、bootstrap、墓碑拒绝、legacy 分支）
+- **Choice**: 逐轮闭环至 §7–§11；R7 3/3 APPROVED 进入 BUILD
 - **Timestamp**: 2026-12-27T00:40:00Z
 
 ## Decision DR-702
 - **Phase**: 2/6 DESIGN
-- **Question**: 测试兼容（v1-v4 测试用 header admin/editor）
-- **Choice**: AppConfig.bootstrapUsers（测试 helper 注入 {admin:admin, editor:editor}）；u1.. 默认 learner；现有 108 测试通过 helper 调整后保持通过
+- **Question**: 测试兼容 header admin/editor
+- **Choice**: AppConfig.bootstrapUsers（测试 helper 注入）；无 users 行非 bootstrap → learner
 - **Timestamp**: 2026-12-27T00:40:00Z
+
+## Decision DR-703
+- **Phase**: 4/6 VERIFY
+- **Question**: 墓碑用户的自读/自删（v1-v4 测试断言：删除后 /api/practice/today 空队列、重复 DELETE 204）
+- **Choice**: 墓碑 403 优先，但仅本人 GET /api/users/:id/* 与 GET /api/practice/today、本人 DELETE /api/users/:id/data 放行 learner 空数据；他人路径仍 403
+- **Timestamp**: 2026-12-27T00:56:00Z
+
+## Decision DR-704
+- **Phase**: 4/6 VERIFY
+- **Question**: 走查剩余 Major（S2-S6：last-admin、last-admin lockout、attempts 限流、LLM 渲染转义、bootstrap 撤销）
+- **Choice**: 修复 Critical（S1 IDOR）；其余记入 BACKLOG
+- **Timestamp**: 2026-12-27T00:56:00Z
