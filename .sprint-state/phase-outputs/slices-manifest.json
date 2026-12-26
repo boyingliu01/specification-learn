@@ -1,9 +1,0 @@
-{
-  "slices": [
-    {"id": "S401", "title": "question_feedback 表 + repository + 隐私枚举", "requirements": ["REQ-401", "REQ-404"], "depends_on": [], "tests": ["AC-401", "AC-404"]},
-    {"id": "S402", "title": "feedback 服务（提交/队列/resolve）", "requirements": ["REQ-401", "REQ-402", "REQ-403"], "depends_on": ["S401"], "tests": ["AC-401", "AC-402", "AC-403"]},
-    {"id": "S403", "title": "种子 /api/questions/seed + scripts/seed-questions.mjs", "requirements": ["REQ-405"], "depends_on": [], "tests": ["AC-405"]},
-    {"id": "S404", "title": "报告健壮性（visibleAttempts 白名单、suppressed、业务日 gap、maxWeaknessLimit、report.read 审计）", "requirements": ["REQ-406"], "depends_on": [], "tests": ["AC-406"]},
-    {"id": "S405", "title": "audit 过滤 ?action=&limit= 校验", "requirements": ["REQ-407"], "depends_on": [], "tests": ["AC-407"]}
-  ]
-}
