@@ -41,6 +41,8 @@ describe('notifier', () => {
     expect(res.ok).toBe(true);
     expect(calls[0].msgtype).toBe('markdown');
     expect(calls[0].markdown.title).toBe('T');
+    expect(String(calls[0].markdown.text)).toContain('### T');
+    expect(n.buildPayload({ userId: 'u', kind: 'system', title: '[x](https://evil)', body: 'b' }).markdown).toBeTruthy();
   });
 
   it('DingTalk retries on failure and reports definitely_failed', async () => {

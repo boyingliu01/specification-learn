@@ -361,6 +361,10 @@ export class NotificationLogRepository {
     }
   }
 
+  updateStatus(id: number, status: string, error: string | null): void {
+    this.db.prepare('UPDATE notification_log SET status = ?, error = ? WHERE id = ?').run(status, error, id);
+  }
+
   existsSent(userId: string, kind: string, businessDate: string): boolean {
     return !!this.db.prepare("SELECT 1 AS x FROM notification_log WHERE user_id = ? AND kind = ? AND business_date = ? AND status = 'sent'").get(userId, kind, businessDate);
   }
@@ -646,6 +650,10 @@ export class SchedulerRunRepository {
     if (existing.status === 'running' && existing.leaseExpiresAt > nowIso) return null;
     this.db.prepare('UPDATE scheduler_runs SET status = ?, lease_expires_at = ?, attempts = attempts + 1, started_at = ?, finished_at = NULL WHERE id = ?').run('running', leaseExpiresAt, nowIso, existing.id);
     return this.get(task, localDate)!;
+  }
+
+  release(task: string, localDate: string): void {
+    this.db.prepare('DELETE FROM scheduler_runs WHERE task = ? AND local_date = ?').run(task, localDate);
   }
 
   finish(task: string, localDate: string, status: 'success' | 'failed', result: unknown, nowIso: string): void {

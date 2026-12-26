@@ -86,9 +86,6 @@ export class NotificationService {
         return this.record(message, localDate, 'skipped', 'quiet_hours', payload, createdAt);
       }
     }
-    if (log.existsSent(message.userId, message.kind, localDate)) {
-      return this.record(message, localDate, 'skipped', 'already_sent', payload, createdAt);
-    }
     const limit = pref?.weeklyLimit ?? config.scheduler.weeklyLimitDefault;
     if (log.countSentSince(message.userId, weekStartIso(now)) >= limit) {
       return this.record(message, localDate, 'skipped', 'weekly_limit', payload, createdAt);
@@ -97,12 +94,33 @@ export class NotificationService {
       return this.record(message, localDate, 'failed', 'retry_exhausted', payload, createdAt);
     }
 
+    // Claim the (user, kind, business_date) slot atomically before the external call (prevents double-send races).
+    const pendingId = log.insert({
+      userId: message.userId, channel: notifier.channel, kind: message.kind, businessDate: localDate,
+      payload, status: 'pending', error: null, createdAt,
+    });
+    if (pendingId === null) {
+      // Either a row is in flight (pending) or already sent.
+      const existingKind = log.byUser(message.userId, 5).find((r) => r.kind === message.kind && r.businessDate === localDate);
+      if (existingKind?.status === 'sent') {
+        return { status: 'skipped', error: 'already_sent' };
+      }
+      return { status: 'skipped', error: 'in_flight' };
+    }
+
     const result: SendResult = await notifier.send(message);
     this.deps.audit.append(opts.actor ?? 'system', 'notification.send', message.userId, { kind: message.kind, title: message.title, channel: notifier.channel }, createdAt);
     if (result.ok) {
-      return this.record(message, localDate, 'sent', null, payload, createdAt);
+      log.updateStatus(pendingId, 'sent', null);
+      return { status: 'sent', id: pendingId };
     }
-    return this.record(message, localDate, 'failed', result.error ?? 'send_failed', payload, createdAt);
+    // Unknown delivery state: release the claim (could be retried later); explicit failure: mark failed.
+    if (result.failureClass === 'unknown') {
+      log.updateStatus(pendingId, 'failed', result.error ?? 'unknown');
+    } else {
+      log.updateStatus(pendingId, 'failed', result.error ?? 'send_failed');
+    }
+    return { status: 'failed', error: result.error ?? 'send_failed', id: pendingId };
   }
 
   private record(

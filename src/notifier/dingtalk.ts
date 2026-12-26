@@ -21,10 +21,11 @@ export class DingTalkNotifier implements Notifier {
   }
 
   buildPayload(msg: NotificationMessage): Record<string, unknown> {
-    const text = `### ${msg.title}\n\n${msg.body}`;
+    const escape = (v: string) => v.replace(/[\[\]()<>]/g, (m) => `\\${m}`);
+    const text = `### ${escape(msg.title)}\n\n${escape(msg.body)}`;
     return {
       msgtype: 'markdown',
-      markdown: { title: msg.title, text },
+      markdown: { title: escape(msg.title), text },
       at: { isAtAll: false },
     };
   }

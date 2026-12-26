@@ -110,7 +110,7 @@ export function migrate(db: Db): void {
       created_at TEXT NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_sent
-      ON notification_log(user_id, kind, business_date) WHERE status = 'sent';
+      ON notification_log(user_id, kind, business_date) WHERE status IN ('pending', 'sent');
     CREATE INDEX IF NOT EXISTS idx_notification_user ON notification_log(user_id);
     CREATE TABLE IF NOT EXISTS user_preference (
       user_id TEXT PRIMARY KEY,

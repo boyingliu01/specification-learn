@@ -148,3 +148,32 @@ describe('exam pass and recheck schedule', () => {
     await inject(ctx, { method: 'POST', url: '/api/questions/fey-1/publish', user: 'admin', role: 'admin' });
   });
 });
+
+describe('scheduler no-op does not lock the day', () => {
+  let ctx: TestCtx;
+  beforeEach(async () => {
+    ctx = setupTestApp('2026-12-26T00:30:00.000Z'); // 08:30 Shanghai, before push_time 09:00
+    await seedPublished(ctx, { id: 'mq-1', must_know: true });
+    await inject(ctx, { method: 'PUT', url: '/api/users/u1/preferences', user: 'u1', role: 'learner', body: { push_enabled: true, push_time: '09:00' } });
+  });
+  afterEach(async () => { await ctx.close(); });
+
+  it('early daily run is skipped and later run still sends', async () => {
+    const early = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'daily' } });
+    expect(early.json().result.sent).toBe(0);
+    ctx.clock.set('2026-12-26T02:00:00.000Z'); // 10:00 Shanghai
+    const later = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'daily' } });
+    expect(later.json().result.sent).toBe(1);
+  });
+});
+
+describe('notification claim prevents double send', () => {
+  it('concurrent sends yield one sent and one skipped', async () => {
+    const ctx = setupTestApp('2026-12-26T01:00:00.000Z');
+    const bodies = [{ user_id: 'c1', kind: 'system', title: 't', body: 'b' }, { user_id: 'c1', kind: 'system', title: 't', body: 'b' }];
+    const results = await Promise.all(bodies.map((b) => inject(ctx, { method: 'POST', url: '/api/notifications/send', user: 'admin', role: 'admin', body: b })));
+    const statuses = results.map((r) => r.json().results[0].status).sort();
+    expect(statuses).toEqual(['sent', 'skipped']);
+    await ctx.close();
+  });
+});

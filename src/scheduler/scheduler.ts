@@ -57,6 +57,12 @@ export class Scheduler {
       }
       try {
         const result = await run();
+        const noop = result.sent === 0 && result.failed === 0;
+        if (noop) {
+          // Nothing happened (e.g. before push_time) → release the lease so later triggers can run.
+          runs.release(task, localDate);
+          return result;
+        }
         runs.finish(task, localDate, 'success', result, config.clock.now().toISOString());
         audit.append('scheduler', `scheduler.${task}`, task, { localDate, sent: result.sent, skipped: result.skippedUsers, failed: result.failed }, config.clock.now().toISOString());
         return result;
