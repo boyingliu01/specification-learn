@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261226-93",
   "task_description": "规范学习助手 v1 后端 MVP：题库 CRUD+审核发布、微考核推送与答题、SM-2 记忆排期、个人学习数据、基础统计（REST API 服务）",
-  "phase": 4,
+  "phase": 5,
   "status": "in_progress",
   "started_at": "2026-12-26T12:21:37.806Z",
   "phase_history": [
@@ -26,14 +26,24 @@
     {
       "phase": 3,
       "phase_name": "BUILD",
-      "status": "in_progress",
-      "started_at": "2026-12-26T12:29:19.344Z"
+      "status": "completed",
+      "started_at": "2026-12-26T12:29:19.344Z",
+      "completed_at": "2026-12-26T12:54:23.063Z",
+      "duration_seconds": 1504
     },
     {
       "phase": 4,
       "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-26T12:38:53.861Z",
+      "completed_at": "2026-12-26T12:54:29.348Z",
+      "duration_seconds": 935
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
       "status": "in_progress",
-      "started_at": "2026-12-26T12:38:53.861Z"
+      "started_at": "2026-12-26T12:54:37.152Z"
     }
   ],
   "isolation": {
@@ -49,7 +59,13 @@
     "specification": ".sprint-state/phase-outputs/specification.yaml",
     "slices": ".sprint-state/phase-outputs/slices-manifest.json",
     "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
-    "delphi_verdict": "APPROVED"
+    "delphi_verdict": "APPROVED",
+    "implementation": "src/",
+    "tests": "test/",
+    "coverage": "92.5%",
+    "review_report": ".sprint-state/phase-outputs/review-report.md",
+    "alignment": ".sprint-state/phase-outputs/test-alignment-report.json",
+    "feedback_log": ".sprint-state/phase-outputs/feedback-log.md"
   },
   "metrics": {}
 }
