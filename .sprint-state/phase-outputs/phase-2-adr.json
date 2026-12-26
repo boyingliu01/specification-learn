@@ -1,0 +1,1 @@
+{"decision":"recorded","adr":"docs/adr/0001-backend-node-fastify-sqlite.md","reason":"引入新后端技术栈（Node/TS/Fastify/SQLite）替代方案文档建议的 Rust/Go/MySQL；属于难以回退的技术选型，ADR 记录了被否决选项与理由"}

@@ -1,0 +1,15 @@
+import { buildApp } from './app.js';
+
+const { app } = buildApp();
+const host = process.env.HOST ?? '127.0.0.1';
+const port = Number(process.env.PORT ?? 3000);
+const hasSecret = Boolean(process.env.GATEWAY_SECRET);
+if (!hasSecret) {
+  console.warn('[learn-service] GATEWAY_SECRET 未配置：仅允许本机回环地址访问（开发模式）');
+}
+app.listen({ host, port }).then((addr) => {
+  console.log(`[learn-service] listening on ${addr}`);
+}).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
