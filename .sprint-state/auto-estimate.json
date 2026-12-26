@@ -1,1 +1,0 @@
-{"change_type":"新增功能（v3 增量）","metrics":{"ref_count":0,"cross_module_count":4,"circular_dep":false,"public_api_count":10,"test_file_count":10},"estimated_level":"标准","recommended_flow":"完整 Sprint Flow (6 phases), 3 专家 Delphi ≥90%","risk_warnings":["范围未定：候选模块跨 storage/services/notifier/http"],"user_decision":"pending_scope_confirmation"}
