@@ -17,6 +17,10 @@ export interface AppConfig {
   scheduler: { dailyTime: string; leaseSeconds: number; retryLimit: number; weeklyLimitDefault: number };
   recheck: { defaultMonths: number; defaultRatio: number; drawWindowDays: number; maxDrawsPerMonth: number };
   dingtalk: { webhook?: string; fetchImpl?: typeof fetch; timeoutMs: number };
+  /** Bootstrap users (userId → role) used when no users row exists; env BOOTSTRAP_USERS "uid:role,...". */
+  bootstrapUsers: Record<string, string>;
+  llmEndpoint?: string;
+  llmFetch?: typeof fetch;
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -75,6 +79,16 @@ export function businessWeek(date: Date, timezone: string): string {
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
+export function parseBootstrapUsers(raw: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  for (const part of raw.split(',')) {
+    const [uid, role] = part.split(':');
+    if (uid && role && ['learner', 'editor', 'admin'].includes(role)) out[uid.trim()] = role.trim();
+  }
+  return out;
+}
+
 export const DEFAULT_LIMITS: AppConfig['limits'] = {
   maxAnswersPerQuestionPerDay: 3,
   importMaxItems: 200,
@@ -109,6 +123,9 @@ export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     scheduler: { ...DEFAULT_SCHEDULER, dailyTime: process.env.PUSH_TIME ?? DEFAULT_SCHEDULER.dailyTime },
     recheck: DEFAULT_RECHECK,
     dingtalk: { webhook: process.env.DINGTALK_WEBHOOK, timeoutMs: 5000 },
+    bootstrapUsers: parseBootstrapUsers(process.env.BOOTSTRAP_USERS),
+    llmEndpoint: process.env.LLM_ENDPOINT,
+    llmFetch: undefined,
     limits: DEFAULT_LIMITS,
     ...overrides,
   };

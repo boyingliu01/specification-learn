@@ -16,6 +16,7 @@ export class RecheckService {
       const q = this.questions.get(id);
       if (!q) return { ok: false, status: 404, error: `题目不存在: ${id}` };
       if (q.status !== 'published') return { ok: false, status: 400, error: `仅已发布题目可入抽考: ${id}` };
+      if (q.type === 'feynman') return { ok: false, status: 400, error: `费曼复述题不参与抽考: ${id}` };
     }
     const now = this.clock.now().toISOString();
     const id = this.rechecks.insert({

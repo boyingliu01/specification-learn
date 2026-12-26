@@ -6,6 +6,7 @@ import {
   AuditRepository, IdempotencyRepository, NonceRepository, UserDeletedRepository,
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
+  UserRepository, LearningSessionRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService } from './services/practice-service.js';
@@ -15,7 +16,11 @@ import { NotificationService } from './services/notification-service.js';
 import { FeynmanService } from './services/feynman-service.js';
 import { ReportService } from './services/report-service.js';
 import { FeedbackService } from './services/feedback-service.js';
-import { seedQuestions } from './seed.js';
+import { seedQuestions, buildBulkSeed } from './seed.js';
+import { UserService } from './services/user-service.js';
+import { SessionService } from './services/session-service.js';
+import { RecheckGradingService } from './services/recheck-grading.js';
+import { HeuristicReviewer, LlmReviewer, sanitizeAssist } from './services/feynman-reviewer.js';
 import { Scheduler, type RunResult } from './scheduler/scheduler.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
@@ -59,6 +64,14 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const schedules = new RecheckScheduleRepository(db);
   const schedulerRuns = new SchedulerRunRepository(db);
   const feedbackRepo = new FeedbackRepository(db);
+  const userRepo = new UserRepository(db);
+  const sessionRepo = new LearningSessionRepository(db);
+  const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config });
+  const sessionService = new SessionService({ sessions: sessionRepo, config });
+  const recheckGrading = new RecheckGradingService({ rechecks, questions, attempts, draws, examPasses, audit, config });
+  const feynmanReviewer = config.llmEndpoint
+    ? new LlmReviewer(config, new HeuristicReviewer())
+    : new HeuristicReviewer();
 
   const notifier: Notifier = config.dingtalk.webhook
     ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
@@ -73,7 +86,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const recheckService = new RecheckService(rechecks, questions, audit, config.clock);
   const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
-  const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, deleted, audit, config });
+  const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, config });
   const feedbackService = new FeedbackService({ feedback: feedbackRepo, questions, audit, config });
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
@@ -118,7 +131,19 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       return reply.code(401).send({ error: '缺少或非法的身份头' });
     }
     if (config.gatewaySecret && !sig) return reply.code(401).send({ error: '请求必须携带网关签名' });
-    request.identity = { userId, role: roleVal as Role };
+    const pathName = target.split('?')[0] ?? '';
+    const isSelfDeleteData = method === 'DELETE' && pathName === `/api/users/${encodeURIComponent(userId)}/data`;
+    const isSelfReadData = method === 'GET' && (pathName.startsWith(`/api/users/${encodeURIComponent(userId)}/`) || pathName === '/api/practice/today');
+    const eff = userService.effectiveRole(userId, roleVal as string);
+    if (!eff.ok) {
+      if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {
+        request.identity = { userId, role: 'learner' };
+      } else {
+        return reply.code(eff.status).send({ error: eff.error });
+      }
+    } else {
+      request.identity = { userId, role: eff.role as Role };
+    }
   });
 
   const requireRole = (roles: Role[]) => async (request: FastifyRequest, reply: FastifyReply) => {
@@ -305,6 +330,8 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     examPasses.deleteByUser(user_id);
     draws.deleteByUser(user_id);
     feedbackRepo.deleteByUser(user_id);
+    sessionRepo.deleteByUser(user_id);
+    userRepo.delete(user_id);
     schedules.removeUserFromSchedules(user_id, now);
     db.prepare('DELETE FROM idempotency WHERE user_id = ?').run(user_id);
     if (!wasDeleted) {
@@ -350,6 +377,88 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return out.value;
   });
 
+  // ---------- Users / identity (v5) ----------
+  app.post('/api/users/register', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { union_id?: string; user_id?: string; role?: string };
+    const r = userService.register({ unionId: body.union_id ?? '', userId: body.user_id, role: body.role });
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return reply.code(r.status ?? 201).send(r.value);
+  });
+  app.get('/api/users', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const q = request.query as { status?: string; role?: string; limit?: string; offset?: string };
+    const limit = q.limit === undefined ? 100 : Number(q.limit);
+    const offset = q.offset === undefined ? 0 : Number(q.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0) return reply.code(400).send({ error: 'limit/offset 非法' });
+    return userService.list({ status: q.status, role: q.role, limit, offset });
+  });
+  app.get('/api/users/:user_id', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const r = userService.get(user_id);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.put('/api/users/:user_id/role', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const body = (request.body ?? {}) as { role?: string };
+    const r = userService.setRole(user_id, body.role ?? '', request.identity!.userId);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.post('/api/users/:user_id/disable', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const r = userService.setStatus(user_id, 'disabled', request.identity!.userId);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.post('/api/users/:user_id/enable', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const r = userService.setStatus(user_id, 'active', request.identity!.userId);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.post('/api/auth/resolve', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { union_id?: string };
+    const r = userService.resolveByUnion(body.union_id ?? '');
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+
+  // ---------- Learning sessions (v5) ----------
+  app.post('/api/practice/sessions', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { question_id?: string; source?: string };
+    const r = sessionService.start(request.identity!.userId, body.question_id ?? null, body.source ?? 'practice');
+    return reply.code(201).send(r);
+  });
+  app.post('/api/practice/sessions/:id/end', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const r = sessionService.end(request.identity!.userId, Number(id));
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.get('/api/practice/sessions', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const q = request.query as { user_id?: string; limit?: string };
+    const userId = q.user_id ?? request.identity!.userId;
+    if (userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(403).send({ error: '权限不足' });
+    const limit = Math.min(100, Math.max(1, Number(q.limit ?? 20)));
+    return { sessions: sessionService.list(userId, limit) };
+  });
+
+  // ---------- Recheck grading (v5) ----------
+  app.post('/api/recheck/:id/attempts', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { answers?: { question_id: string; answer: string | string[] }[]; question_id?: string; answer?: string | string[] };
+    const identity = request.identity!;
+    const taskId = Number(id);
+    // admin may submit for himself only (selfOrAdmin not applicable to recheck task owner)
+    void identity.role;
+    let answers = body.answers;
+    if (!answers && body.question_id) answers = [{ question_id: body.question_id, answer: body.answer ?? '' }];
+    if (!Array.isArray(answers)) return reply.code(400).send({ error: 'answers 必填' });
+    const r = recheckGrading.gradeAttempt(taskId, identity.userId, answers);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+
   // ---------- Feedback (v4) ----------
   app.post('/api/questions/:id/feedback', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -377,8 +486,14 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return result.value;
   });
   app.post('/api/questions/seed', { preHandler: requireRole(['admin']) }, async (request) => {
-    const result = seedQuestions(questionService, request.identity!.userId);
-    return result;
+    const q = request.query as { bulk?: string };
+    if (q.bulk === '1' || q.bulk === 'true') {
+      const list = buildBulkSeed();
+      const r = questionService.importMany(list, request.identity!.userId);
+      if (!r.ok) return { imported: 0, skipped: list.length, total: list.length };
+      return { imported: r.value.imported, skipped: list.length - r.value.imported, total: list.length, errors: r.value.errors.length };
+    }
+    return seedQuestions(questionService, request.identity!.userId);
   });
 
   // ---------- Stats ----------
@@ -520,10 +635,21 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   app.get('/api/feynman/review-queue', { preHandler: requireRole(['admin']) }, async () => ({ queue: feynmanService.reviewQueue() }));
   app.get('/api/feynman/submissions/:id', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const s = feynmanService.get(Number(id)) as { userId?: string } | undefined;
+    const s = feynmanService.get(Number(id)) as { userId?: string; assist?: unknown } | undefined;
     if (!s) return reply.code(404).send({ error: '提交不存在' });
     if (s.userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(404).send({ error: '提交不存在' });
     return s;
+  });
+  app.post('/api/feynman/submissions/:id/assist', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const sub = feynmanService.get(Number(id)) as { answerText?: string; questionId?: string } | undefined;
+    if (!sub) return reply.code(404).send({ error: '提交不存在' });
+    const q = questionService.get(sub.questionId ?? '');
+    const rubric = (q?.rubric as string[] | null) ?? [];
+    const result = await feynmanReviewer.check(sub.answerText ?? '', rubric);
+    const clean = sanitizeAssist(result);
+    db.prepare('UPDATE feynman_submission SET assist_json = ? WHERE id = ?').run(JSON.stringify(clean), Number(id));
+    return { id: Number(id), assist: clean };
   });
   app.post('/api/feynman/submissions/:id/review', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };

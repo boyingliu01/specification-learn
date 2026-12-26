@@ -1,0 +1,48 @@
+{
+  "_schema_version": 1,
+  "evidence_schema_version": 2,
+  "id": "sprint-20261226-32",
+  "task_description": "规范学习助手 v5：钉钉身份映射与用户注册（OAuth unionId→用户）+ 学习成本真实时长采集（替换 latency 指示器）+ 抽考作答判定与 exam_draw 联动 + 费曼 LLM 辅助检查（不判分）+ 题库批量种子 60 题（docs/02）",
+  "phase": 3,
+  "status": "in_progress",
+  "started_at": "2026-12-26T16:25:22.637Z",
+  "phase_history": [
+    {
+      "phase": 1,
+      "name": "PREP",
+      "status": "completed",
+      "started_at": "2026-12-26T16:25:22.637Z",
+      "completed_at": "2026-12-26T16:25:38.019Z",
+      "duration_seconds": 15
+    },
+    {
+      "phase": 2,
+      "phase_name": "DESIGN",
+      "status": "completed",
+      "started_at": "2026-12-26T16:25:38.277Z",
+      "completed_at": "2026-12-26T16:44:15.062Z",
+      "duration_seconds": 1117
+    },
+    {
+      "phase": 3,
+      "phase_name": "BUILD",
+      "status": "in_progress",
+      "started_at": "2026-12-26T16:44:23.214Z"
+    }
+  ],
+  "isolation": {
+    "worktree_path": "/home/bull/projects/specification-learn/.worktrees/sprint/sprint-2026-12-27-05",
+    "branch": "sprint/2026-12-27-05"
+  },
+  "outputs": {
+    "worktree": ".worktrees/sprint/sprint-2026-12-27-05",
+    "branch": "sprint/2026-12-27-05",
+    "level": "标准",
+    "design": "docs/plans/2026-12-27-learn-service-v5-design.md",
+    "specification": ".sprint-state/phase-outputs/specification.yaml",
+    "slices": ".sprint-state/phase-outputs/slices-manifest.json",
+    "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
+    "delphi_verdict": "APPROVED"
+  },
+  "metrics": {}
+}

@@ -21,6 +21,7 @@ export function setupTestApp(startIso = '2026-12-26T00:00:00.000Z'): TestCtx {
       clock, dbPath: ':memory:', gatewaySecret: SECRET,
       auditSalt: 'test-audit-salt', tombstoneSalt: 'test-tombstone-salt',
       timezone: 'Asia/Shanghai', random: () => 0,
+      bootstrapUsers: { admin: 'admin', editor: 'editor' },
     },
   });
   const headers = (user: string, role: Role, method: string, target: string, body?: unknown) => {

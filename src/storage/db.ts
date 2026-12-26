@@ -186,5 +186,29 @@ export function migrate(db: Db): void {
     CREATE UNIQUE INDEX IF NOT EXISTS uq_feedback_open ON question_feedback(question_id, user_id) WHERE status = 'open';
     CREATE INDEX IF NOT EXISTS idx_feedback_question ON question_feedback(question_id);
     CREATE INDEX IF NOT EXISTS idx_feedback_status ON question_feedback(status);
+    CREATE TABLE IF NOT EXISTS users (
+      user_id TEXT PRIMARY KEY,
+      union_id TEXT UNIQUE,
+      role TEXT NOT NULL DEFAULT 'learner',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS learning_session (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      question_id TEXT,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL DEFAULT 'practice',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_session_user ON learning_session(user_id);
   `);
+  // Idempotent column additions
+  try {
+    const cols = db.prepare('PRAGMA table_info(feynman_submission)').all() as { name: string }[];
+    if (!cols.some((c) => c.name === 'assist_json')) db.exec('ALTER TABLE feynman_submission ADD COLUMN assist_json TEXT');
+  } catch { /* table may not exist in fresh test contexts; CREATE handles it */ }
 }

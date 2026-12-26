@@ -7,7 +7,7 @@ import {
 import { rate } from '../domain/stats.js';
 import type {
   AttemptRepository, FeynmanRepository, MemoryRepository, QuestionRepository,
-  UserDeletedRepository, AuditRepository,
+  UserDeletedRepository, AuditRepository, LearningSessionRepository,
 } from '../storage/repositories.js';
 
 export interface ReportServiceDeps {
@@ -15,6 +15,7 @@ export interface ReportServiceDeps {
   questions: QuestionRepository;
   memory: MemoryRepository;
   feynman: FeynmanRepository;
+  sessions?: LearningSessionRepository;
   deleted: UserDeletedRepository;
   audit: AuditRepository;
   config: AppConfig;
@@ -149,6 +150,9 @@ export class ReportService {
       passed: mustKnowQs.filter((q) => memoryByQ.get(q.id)?.passed).length,
       coverage: rate(mustKnowQs.filter((q) => memoryByQ.has(q.id)).length, mustKnowQs.length),
     };
+    const sessionMs = this.sessionsMs((s) => s.userId === userId && this.dateOf(s.startedAt) >= from! && this.dateOf(s.startedAt) <= to!);
+    const weeksCount = Math.max(1, Math.ceil((daysBetween(from!, to!) + 1) / 7));
+    const learningMinutesPerWeek = Math.round((sessionMs / 60000 / weeksCount) * 100) / 100;
     const feynmanList = this.deps.feynman.byUser(userId);
     const feynman = {
       total: feynmanList.length,
@@ -178,6 +182,7 @@ export class ReportService {
         memory: memoryState,
         feynman,
         attemptsPerActiveUser: inRange.length,
+        learningMinutesPerWeek,
         totalAttempts: allRows.length,
       },
     };
@@ -208,6 +213,7 @@ export class ReportService {
     const w = weaknesses(inRange, this.questionLite(), this.memoryLite(), this.deps.config.limits.aggregateMinUsers, 10);
     const curve = forgettingCurve(inRange, this.deps.config.limits.aggregateMinUsers);
     const apa = attemptsPerActive(inRange, this.deps.config.limits.aggregateMinUsers);
+    const lms = this.learningMinutesPerWeek(monthStart, monthEnd, inRange);
     const mk = (() => {
       const publishedMk = this.deps.questions.list({ status: 'published' }).filter((q) => q.mustKnow);
       const ids = new Set(publishedMk.map((q) => q.id));
@@ -264,6 +270,7 @@ export class ReportService {
       feynman,
       attemptsPerActiveUser: apa.attemptsPerActiveUser,
       suppressed: apa.suppressed,
+      learningMinutesPerWeek: lms,
     };
     if (format === 'json') return { ok: true as const, value: report };
     // CSV
@@ -303,6 +310,21 @@ export class ReportService {
     const csv = toCsv(sections);
     this.deps.audit.append(actor, 'report.export', 'month', { month: m, format: 'csv', rows: csv.split('\r\n').length - 1 }, now.toISOString());
     return { ok: true as const, value: csv, contentType: 'text/csv; charset=utf-8' };
+  }
+
+  private sessionsMs(filter: (s: { userId: string; startedAt: string; durationMs: number }) => boolean): number {
+    const repo = this.deps.sessions;
+    if (!repo) return 0;
+    return repo.all().filter((s) => filter(s)).reduce((acc, s) => acc + (s.endedAt ? s.durationMs : 0), 0);
+  }
+
+  private learningMinutesPerWeek(monthStart: string, monthEnd: string, inRange: AttemptLite[]): { value: number | null; suppressed: boolean } {
+    const k = this.deps.config.limits.aggregateMinUsers;
+    const activeUsers = new Set(inRange.map((a) => a.userId));
+    if (activeUsers.size < k) return { value: null, suppressed: true };
+    const ms = this.sessionsMs((s) => activeUsers.has(s.userId) && this.dateOf(s.startedAt) >= monthStart && this.dateOf(s.startedAt) <= monthEnd);
+    const weeks = Math.max(1, Math.ceil((daysBetween(monthStart, monthEnd) + 1) / 7));
+    return { value: Math.round((ms / 60000 / activeUsers.size / weeks) * 100) / 100, suppressed: false };
   }
 
   private collectFeynman(): { submissions: number; approved: number } {
