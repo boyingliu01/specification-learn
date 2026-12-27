@@ -1,0 +1,10 @@
+{
+  "slices": [
+    {"id": "S701", "title": "web/ 工程骨架（package.json/vite/tsconfig/index.html/router/state）", "requirements": ["REQ-701"], "depends_on": [], "tests": ["AC-701"]},
+    {"id": "S702", "title": "web/src/api.ts + format.ts + 逻辑测试", "requirements": ["REQ-702"], "depends_on": ["S701"], "tests": ["AC-702"]},
+    {"id": "S703", "title": "页面：Login/Practice/Learn/Recheck", "requirements": ["REQ-701"], "depends_on": ["S702"], "tests": ["AC-701"]},
+    {"id": "S704", "title": "页面：AdminHome/AdminQuestions/AdminFeedback/AdminStats/AdminAudit", "requirements": ["REQ-701"], "depends_on": ["S702"], "tests": ["AC-701"]},
+    {"id": "S705", "title": "后端静态托管 + 安全（static.ts + PUBLIC_ROUTES + 405）+ dashboard 端点", "requirements": ["REQ-703", "REQ-704"], "depends_on": [], "tests": ["AC-703", "AC-704"]},
+    {"id": "S706", "title": "server.ts 生产 fail-fast + build:web 脚本", "requirements": ["REQ-705", "REQ-706"], "depends_on": [], "tests": ["AC-705", "AC-706"]}
+  ]
+}

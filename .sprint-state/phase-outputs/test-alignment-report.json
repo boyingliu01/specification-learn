@@ -1,0 +1,23 @@
+{
+  "alignment_status": "PASS",
+  "head_commit": "d949b15ec23310bf9127dbeeed9bece522738135",
+  "spec_hash": "4ebdf9fc9e3af7dc2b6f2d057ca24f3066698e2fb1f90ece3a5a78a7e8315628",
+  "spec_path": ".sprint-state/phase-outputs/specification.yaml",
+  "req_test_mapping": {
+    "REQ-701": "web/src/logic.spec.ts",
+    "REQ-702": "web/src/logic.spec.ts",
+    "REQ-703": "test/static.test.ts",
+    "REQ-704": "test/static.test.ts",
+    "REQ-705": "test/static.test.ts",
+    "REQ-706": "web/src/logic.spec.ts"
+  },
+  "ac_assertion_mapping": {
+    "AC-701": "covered",
+    "AC-702": "covered",
+    "AC-703": "covered",
+    "AC-704": "covered",
+    "AC-705": "covered",
+    "AC-706": "covered"
+  },
+  "timestamp": "2026-12-27T14:51:06.517283Z"
+}
