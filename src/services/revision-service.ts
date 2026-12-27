@@ -1,5 +1,5 @@
 import type { Question } from '../domain/question.js';
-import { canTransition, validateQuestionInput } from '../domain/question.js';
+import { validateQuestionInput } from '../domain/question.js';
 import type { QuestionRepository, QuestionRevisionRepository, AuditRepository } from '../storage/repositories.js';
 import type { Db } from '../storage/db.js';
 
