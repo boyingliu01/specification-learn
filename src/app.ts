@@ -29,7 +29,6 @@ import { verifyGatewaySignature, type Identity, type Role } from './auth/auth.js
 import { checkIdempotency, completeIdempotency, hashBody } from './http/idempotency.js';
 import { hmacUser } from './crypto.js';
 import { auditRange } from './http/link.js';
-import { toCsv } from './domain/report.js';
 
 export interface AppDeps {
   config?: Partial<AppConfig>;
@@ -328,6 +327,9 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     if (actor.userId !== user_id && actor.role === 'admin') {
       const guard = userService.assertCanDelete(user_id);
       if (!guard.ok) return reply.code(guard.status).send({ error: guard.error });
+    } else if (actor.userId === user_id) {
+      const guard = userService.assertCanDelete(user_id, true);
+      if (!guard.ok) return reply.code(guard.status).send({ error: guard.error });
     }
     const wasDeleted = deleted.isDeleted(user_id);
     const unionRow = userRepo.get(user_id);
@@ -573,8 +575,15 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const { fromIso, toIsoExclusive, error } = auditRange(config, q.from, q.to);
     if (error) return reply.code(400).send({ error });
     const entries = audit.list(5000, { action: q.action, actor: q.actor, target: q.target, fromIso, toIsoExclusive });
-    const sections = [{ section: 'audit', rows: entries.map((e) => ({ key1: `${e.id}|${e.createdAt}`, key2: e.action, value: `${e.actor}|${e.target}|${JSON.stringify(e.detail)}` })) }];
-    const csv = toCsv(sections);
+    const csvCell = (v: unknown) => {
+      let t = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      if (/[",\n\r]/.test(t)) t = `"${t.replace(/"/g, '""')}"`;
+      return t;
+    };
+    const header = 'id,actor,action,target,detail,created_at';
+    const lines = [header, ...entries.map((e) => [e.id, e.actor, e.action, e.target, JSON.stringify(e.detail), e.createdAt].map(csvCell).join(','))];
+    const csv = '\ufeff' + lines.join('\r\n') + '\r\n';
     audit.append(request.identity!.userId, 'audit.export', 'audit', { rows: entries.length, format: 'csv' }, config.clock.now().toISOString());
     return reply.type('text/csv; charset=utf-8').send(csv);
   });
@@ -752,7 +761,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
   app.post('/api/feynman/assist/jobs/process', { preHandler: requireRole(['admin']) }, async () => {
     let processed = 0; let failed = 0;
-    for (const job of assistJobs.pending()) {
+    for (const job of assistJobs.pending().slice(0, 100)) {
       const r = await runAssist(job.submissionId);
       if (r.ok) { assistJobs.finish(job.id, 'done', config.clock.now().toISOString()); processed += 1; }
       else { assistJobs.finish(job.id, 'failed', config.clock.now().toISOString()); failed += 1; }

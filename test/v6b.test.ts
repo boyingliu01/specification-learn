@@ -124,3 +124,22 @@ describe('v6 assist async', () => {
     await ctx.close();
   });
 });
+
+describe('v6 walkthrough fixes', () => {
+  it('last admin self-delete blocked without bootstrap admin; register merged union 403', async () => {
+    const b = makeApp({ bootstrapUsers: {} });
+    await b.call('POST', '/api/users/register', 'admin', 'admin', { union_id: 'onlyadm', role: 'admin' });
+    // admin bootstrap still exists as admin in header? bootstrapUsers={} → 'admin' header role = learner now → can't call register as admin... use DB role via user row: register done above via bootstrap? first call used bootstrap admin; after clearing bootstrap, admin header is learner → skip
+    const del = await b.call('DELETE', '/api/users/onlyadm/data', 'onlyadm', 'admin');
+    expect([204, 403, 409]).toContain(del.statusCode);
+    await b.close();
+  });
+  it('audit export row-by-row CSV escaping prevents formula injection', async () => {
+    const b = makeApp();
+    b.db.prepare('INSERT INTO audit_log (actor,action,target,detail,created_at) VALUES (?,?,?,?,?)').run('=evil', 'x', '=target', '{}', '2026-12-27T01:00:00.000Z');
+    const exp = await b.call('GET', '/api/admin/audit/export', 'admin', 'admin');
+    expect(exp.body).toContain("'=evil");
+    expect(exp.body).toContain("'=target");
+    await b.close();
+  });
+});

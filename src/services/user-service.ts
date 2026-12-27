@@ -30,6 +30,9 @@ export class UserService {
     if (userId !== unionId) return { ok: false, status: 400, error: 'user_id 必须等于 union_id' };
     const role = input.role ?? 'learner';
     if (!(USER_ROLES as readonly string[]).includes(role)) return { ok: false, status: 400, error: 'role 非法' };
+    const hist = this.deps.unionHistory?.get(this.unionKey(unionId));
+    if (hist === 'merged') return { ok: false, status: 403, error: 'account_merged' };
+    if (hist === 'deleted') return { ok: false, status: 403, error: 'account_deleted' };
     const existing = users.getByUnion(unionId);
     if (existing) return { ok: true, value: toOut(existing), status: 200 };
     const now = config.clock.now().toISOString();
@@ -102,9 +105,13 @@ export class UserService {
     return { by_role: byRole, by_status: byStatus, bootstrap: Object.keys(this.deps.config.bootstrapUsers ?? {}).length, total: users.length };
   }
 
-  /** Check last-admin before admin-deleting another user. */
-  assertCanDelete(targetUserId: string): UserResult<null> {
-    if (this.isLastAdmin(targetUserId)) return { ok: false, status: 409, error: 'last_admin' };
+  /** Check last-admin before deleting a user (self or admin). Recovery path exists only if bootstrapUsers has an admin. */
+  assertCanDelete(targetUserId: string, selfDelete = false): UserResult<null> {
+    if (this.isLastAdmin(targetUserId)) {
+      const hasBootstrapAdmin = Object.values(this.deps.config.bootstrapUsers ?? {}).includes('admin');
+      if (selfDelete && hasBootstrapAdmin) return { ok: true, value: null };
+      return { ok: false, status: 409, error: 'last_admin' };
+    }
     return { ok: true, value: null };
   }
 
@@ -127,12 +134,12 @@ export class UserService {
       return { ok: false, status: 409, error: 'last_admin' };
     }
     const now = config.clock.now().toISOString();
-    if (source.unionId) {
-      const key = this.unionKey(source.unionId);
-      this.deps.unionHistory?.record(key, 'merged', now);
-    }
     const dbx = this.deps.db!;
     const rows = dbx.transaction(() => {
+      if (source.unionId) {
+        const key = this.unionKey(source.unionId);
+        this.deps.unionHistory?.record(key, 'merged', now);
+      }
       const res: Record<string, number> = {};
       const tables: [string, string][] = [
         ['attempt', 'user_id'], ['memory_state', 'user_id'], ['checkin', 'user_id'], ['feynman_submission', 'user_id'],
@@ -140,10 +147,8 @@ export class UserService {
         ['question_feedback', 'user_id'], ['user_preference', 'user_id'], ['recheck_task', 'user_id'],
       ];
       for (const [table] of tables) {
-        try {
-          const info = dbx.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ?`).run(targetUserId, sourceUserId);
-          res[table] = info.changes;
-        } catch { res[table] = 0; }
+        const info = dbx.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ?`).run(targetUserId, sourceUserId);
+        res[table] = info.changes;
       }
       // recheck_schedule picked_users_json replacement
       const sched = dbx.prepare('SELECT id, picked_users_json FROM recheck_schedule').all() as any[];

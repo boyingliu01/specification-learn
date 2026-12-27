@@ -90,7 +90,7 @@ describe('v6 audit filters/export/overview + oauth mock + merge + assist async',
     const exp = await inject(ctx, { method: 'GET', url: '/api/admin/audit/export', user: 'admin', role: 'admin' });
     expect(exp.statusCode).toBe(200);
     expect(exp.body.startsWith('\ufeff')).toBe(true);
-    expect(exp.body).toContain('audit');
+    expect(exp.body).toContain('id,actor,action,target,detail,created_at');
     const audit = await inject(ctx, { method: 'GET', url: '/api/admin/audit?action=audit.export', user: 'admin', role: 'admin' });
     expect(audit.json().entries.length).toBe(1);
     const ov = await inject(ctx, { method: 'GET', url: '/api/admin/overview', user: 'admin', role: 'admin' });

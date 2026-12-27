@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261227-67",
   "task_description": "规范学习助手 v6：last-admin 保护与账号治理 + 尝试限流（recheck attempts/feedback）+ 管理后台数据导出（CSV）与审计查询增强 + 钉钉 OAuth 模拟（本地回调 stub）与用户生命周期 + assist 渲染转义契约与异步化准备",
-  "phase": 3,
+  "phase": 4,
   "status": "in_progress",
   "started_at": "2026-12-27T03:42:53.237Z",
   "phase_history": [
@@ -28,6 +28,12 @@
       "phase_name": "BUILD",
       "status": "in_progress",
       "started_at": "2026-12-27T03:49:30.679Z"
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "in_progress",
+      "started_at": "2026-12-27T03:54:09.734Z"
     }
   ],
   "isolation": {
