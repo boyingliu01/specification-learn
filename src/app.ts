@@ -565,15 +565,21 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const identity = request.identity!;
     if (!task) return reply.code(404).send({ error: '抽考任务不存在' });
     if (task.userId !== identity.userId && identity.role !== 'admin') return reply.code(404).send({ error: '抽考任务不存在' });
-    const rows = recheckGrades.byTask(task.id, task.userId);
-    if (rows.length === 0) return reply.code(409).send({ error: 'not_graded' });
-    const correct = rows.filter((r) => r.correct).length;
+    const allRows = recheckGrades.byTask(task.id, task.userId);
+    if (allRows.length === 0) return reply.code(409).send({ error: 'not_graded' });
+    // only rows belonging to the task's question set count (task questions may change/retire)
+    const taskQ = new Set(task.questionIds);
+    const rows = allRows.filter((r) => taskQ.has(r.questionId));
     const now = config.clock.now();
     const localMonth = businessDate(now, config.timezone).slice(0, 7);
     const draw = draws.latestFor(localMonth, task.userId);
+    const correct = rows.filter((r) => r.correct).length;
+    const complete = rows.length === task.questionIds.length;
     return {
       task_id: task.id, total: task.questionIds.length, judgeable: rows.length, correct,
-      passed: correct >= Math.ceil(rows.length * 0.6), draw_status: draw?.status ?? 'unknown',
+      passed: complete ? correct >= Math.ceil(task.questionIds.length * 0.6) : false,
+      partial: !complete,
+      draw_status: draw?.status ?? 'unknown',
       items: rows.map((r) => ({ question_id: r.questionId, correct: r.correct })),
     };
   });
@@ -588,7 +594,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const q = questions.get(id);
     if (!q) return reply.code(404).send({ error: '题目不存在' });
     const rows = db.prepare('SELECT * FROM question_feedback WHERE question_id = ? ORDER BY id DESC LIMIT 200').all(id) as any[];
-    return { question_id: id, feedback: rows.map((r) => ({ id: r.id, reason: r.reason, comment: r.comment, status: r.status, resolution: r.resolution, resolution_note: r.resolution_note, created_at: r.created_at })) };
+    return { question_id: id, feedback: rows.map((r) => ({ id: r.id, user_id: r.user_id, reason: r.reason, comment: r.comment, status: r.status, resolution: r.resolution, resolution_note: r.resolution_note, created_at: r.created_at })) };
   });
 
   // ---------- Feedback (v4) ----------

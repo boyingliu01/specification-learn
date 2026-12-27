@@ -118,3 +118,29 @@ describe('v8 cross-task result isolation', () => {
     await ctx.close();
   });
 });
+
+describe('v8 walkthrough fixes', () => {
+  it('result uses task question set; partial snapshot → passed=false + partial=true', async () => {
+    const ctx = setupTestApp('2026-12-27T22:30:00.000Z');
+    await seedPublished(ctx, { id: 'p-1', must_know: true, answer: 'B' });
+    await seedPublished(ctx, { id: 'p-2', must_know: true, answer: 'B' });
+    await seedPublished(ctx, { id: 'p-3', must_know: true, answer: 'B' });
+    await inject(ctx, { method: 'POST', url: '/api/recheck/schedule', user: 'admin', role: 'admin', body: { user_ids: ['u1'], ratio: 1 } });
+    await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'recheck' } });
+    const task = ctx.db.prepare("SELECT * FROM recheck_task WHERE user_id='u1' ORDER BY id DESC LIMIT 1").get() as any;
+    const draw = ctx.db.prepare("SELECT * FROM exam_draw WHERE user_id='u1' ORDER BY id DESC LIMIT 1").get() as any;
+    const qids: string[] = JSON.parse(draw.question_ids_json);
+    await inject(ctx, { method: 'POST', url: `/api/recheck/${task.id}/attempts`, user: 'u1', role: 'learner', body: { answers: qids.map((q) => ({ question_id: q, answer: 'B' })) } });
+    // simulate a stale snapshot row for a question not in the task
+    ctx.db.prepare('INSERT INTO recheck_grades (task_id, user_id, question_id, correct, created_at) VALUES (?,?,?,?,?)').run(task.id, 'u1', 'ghost-q', 1, '2026-12-27T22:30:00.000Z');
+    const res = await inject(ctx, { method: 'GET', url: `/api/recheck/${task.id}/result`, user: 'u1', role: 'learner' });
+    expect(res.json().items.some((i: any) => i.question_id === 'ghost-q')).toBe(false);
+    expect(res.json().passed).toBe(true);
+    // remove a snapshot row → partial
+    ctx.db.prepare('DELETE FROM recheck_grades WHERE task_id=? AND user_id=? AND question_id=?').run(task.id, 'u1', qids[0]);
+    const res2 = await inject(ctx, { method: 'GET', url: `/api/recheck/${task.id}/result`, user: 'u1', role: 'learner' });
+    expect(res2.json().partial).toBe(true);
+    expect(res2.json().passed).toBe(false);
+    await ctx.close();
+  });
+});
