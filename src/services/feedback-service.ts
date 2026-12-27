@@ -40,10 +40,13 @@ export class FeedbackService {
     // 幂等：同用户同题已有 open 反馈 → 返回已有
     const existing = feedback.findOpen(input.questionId, input.userId);
     if (existing) return { ok: true, value: existing };
-    // 限流：24h 内该用户该题反馈总数 >= 3 → 429（事务内 check+insert 由 SQLite 单写者保证）
+    // 限流：24h 内该用户该题反馈总数 >= 3 → 429；全局每用户 24h <= 20
     const since = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
     if (feedback.countByUserQuestionSince(input.questionId, input.userId, since) >= MAX_PER_24H) {
       return { ok: false, status: 429, error: '该题 24 小时内反馈次数已达上限' };
+    }
+    if (feedback.countByUserSince(input.userId, since) >= 20) {
+      return { ok: false, status: 429, error: '24 小时内总反馈次数已达上限' };
     }
     const id = feedback.insert({ questionId: input.questionId, userId: input.userId, reason: input.reason, comment, createdAt: nowIso });
     if (id === null) {

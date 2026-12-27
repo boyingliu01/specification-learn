@@ -116,6 +116,11 @@ export class AttemptRepository {
     return r.c;
   }
 
+  countByUserSourceSince(userId: string, source: string, sinceIso: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM attempt WHERE user_id = ? AND source = ? AND created_at >= ?').get(userId, source, sinceIso) as { c: number };
+    return r.c;
+  }
+
   countByUserQuestionDay(userId: string, questionId: string, day: string): number {
     const r = this.db.prepare('SELECT COUNT(*) AS c FROM attempt WHERE user_id = ? AND question_id = ? AND substr(created_at,1,10) = ?').get(userId, questionId, day) as { c: number };
     return r.c;
@@ -221,14 +226,32 @@ export class AuditRepository {
     );
   }
 
-  list(limit = 100, action?: string): { id: number; actor: string; action: string; target: string; detail: unknown; createdAt: string }[] {
-    const rows = action
-      ? this.db.prepare('SELECT * FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT ?').all(action, limit)
-      : this.db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT ?').all(limit);
-    return (rows as any[]).map((r) => ({
+  list(limit = 100, filter: { action?: string; actor?: string; target?: string; fromIso?: string; toIsoExclusive?: string } = {}) {
+    const where: string[] = [];
+    const params: any[] = [];
+    if (filter.action) { where.push('action = ?'); params.push(filter.action); }
+    if (filter.actor) { where.push('actor = ?'); params.push(filter.actor); }
+    if (filter.target) { where.push('target = ?'); params.push(filter.target); }
+    if (filter.fromIso) { where.push('created_at >= ?'); params.push(filter.fromIso); }
+    if (filter.toIsoExclusive) { where.push('created_at < ?'); params.push(filter.toIsoExclusive); }
+    const sql = `SELECT * FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`;
+    const rows = this.db.prepare(sql).all(...params, limit) as any[];
+    return rows.map((r) => ({
       id: r.id, actor: r.actor, action: r.action, target: r.target,
       detail: r.detail ? JSON.parse(r.detail) : null, createdAt: r.created_at,
     }));
+  }
+
+  count(filter: { action?: string; actor?: string; target?: string; fromIso?: string; toIsoExclusive?: string } = {}): number {
+    const where: string[] = [];
+    const params: any[] = [];
+    if (filter.action) { where.push('action = ?'); params.push(filter.action); }
+    if (filter.actor) { where.push('actor = ?'); params.push(filter.actor); }
+    if (filter.target) { where.push('target = ?'); params.push(filter.target); }
+    if (filter.fromIso) { where.push('created_at >= ?'); params.push(filter.fromIso); }
+    if (filter.toIsoExclusive) { where.push('created_at < ?'); params.push(filter.toIsoExclusive); }
+    const r = this.db.prepare(`SELECT COUNT(*) AS c FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).get(...params) as { c: number };
+    return r.c;
   }
 
   pseudonymizeUser(userId: string, alias: string): void {
@@ -722,6 +745,11 @@ export class FeedbackRepository {
     return r.c;
   }
 
+  countByUserSince(userId: string, sinceIso: string): number {
+    const r = this.db.prepare('SELECT COUNT(*) AS c FROM question_feedback WHERE user_id = ? AND created_at >= ?').get(userId, sinceIso) as { c: number };
+    return r.c;
+  }
+
   insert(r: { questionId: string; userId: string; reason: string; comment: string | null; createdAt: string }): number | null {
     try {
       const info = this.db.prepare('INSERT INTO question_feedback (question_id, user_id, reason, comment, status, created_at) VALUES (?,?,?,?,?,?)').run(
@@ -884,4 +912,56 @@ export class LearningSessionRepository {
   deleteByUser(userId: string): void {
     this.db.prepare('DELETE FROM learning_session WHERE user_id = ?').run(userId);
   }
+}
+
+
+export class UnionHistoryRepository {
+  constructor(private readonly db: Db) {}
+
+  record(unionKey: string, outcome: string, at: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO union_id_history (union_key, outcome, created_at) VALUES (?,?,?)').run(unionKey, outcome, at);
+  }
+
+  get(unionKey: string): string | undefined {
+    const r = this.db.prepare('SELECT outcome FROM union_id_history WHERE union_key = ?').get(unionKey) as { outcome: string } | undefined;
+    return r?.outcome;
+  }
+}
+
+export interface AssistJobRecord {
+  id: number;
+  submissionId: number;
+  status: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export class AssistJobRepository {
+  constructor(private readonly db: Db) {}
+
+  insert(submissionId: number, at: string): number {
+    const info = this.db.prepare('INSERT INTO assist_jobs (submission_id, status, created_at) VALUES (?,?,?)').run(submissionId, 'pending', at);
+    return Number(info.lastInsertRowid);
+  }
+
+  get(id: number): AssistJobRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM assist_jobs WHERE id = ?').get(id) as any;
+    return r ? rowToJob(r) : undefined;
+  }
+
+  pending(): AssistJobRecord[] {
+    return (this.db.prepare("SELECT * FROM assist_jobs WHERE status = 'pending' ORDER BY id").all() as any[]).map(rowToJob);
+  }
+
+  finish(id: number, status: string, at: string): void {
+    this.db.prepare('UPDATE assist_jobs SET status = ?, finished_at = ? WHERE id = ?').run(status, at, id);
+  }
+
+  deleteBySubmission(submissionId: number): void {
+    this.db.prepare('DELETE FROM assist_jobs WHERE submission_id = ?').run(submissionId);
+  }
+}
+
+function rowToJob(r: any): AssistJobRecord {
+  return { id: r.id, submissionId: r.submission_id, status: r.status, createdAt: r.created_at, finishedAt: r.finished_at };
 }

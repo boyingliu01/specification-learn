@@ -21,6 +21,8 @@ export interface AppConfig {
   bootstrapUsers: Record<string, string>;
   llmEndpoint?: string;
   llmFetch?: typeof fetch;
+  /** 钉钉 OAuth mock callback（默认关闭） */
+  dingtalkOauthEnabled?: boolean;
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -126,6 +128,7 @@ export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     bootstrapUsers: parseBootstrapUsers(process.env.BOOTSTRAP_USERS),
     llmEndpoint: process.env.LLM_ENDPOINT,
     llmFetch: undefined,
+    dingtalkOauthEnabled: process.env.DINGTALK_OAUTH_ENABLED === '1',
     limits: DEFAULT_LIMITS,
     ...overrides,
   };

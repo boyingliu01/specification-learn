@@ -6,7 +6,7 @@ import {
   AuditRepository, IdempotencyRepository, NonceRepository, UserDeletedRepository,
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
-  UserRepository, LearningSessionRepository,
+  UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService } from './services/practice-service.js';
@@ -28,6 +28,8 @@ import type { Notifier } from './notifier/types.js';
 import { verifyGatewaySignature, type Identity, type Role } from './auth/auth.js';
 import { checkIdempotency, completeIdempotency, hashBody } from './http/idempotency.js';
 import { hmacUser } from './crypto.js';
+import { auditRange } from './http/link.js';
+import { toCsv } from './domain/report.js';
 
 export interface AppDeps {
   config?: Partial<AppConfig>;
@@ -65,8 +67,10 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const schedulerRuns = new SchedulerRunRepository(db);
   const feedbackRepo = new FeedbackRepository(db);
   const userRepo = new UserRepository(db);
+  const unionHistory = new UnionHistoryRepository(db);
+  const assistJobs = new AssistJobRepository(db);
   const sessionRepo = new LearningSessionRepository(db);
-  const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config });
+  const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config, db, unionHistory, hmacTombstone: (v: string) => hmacUser(config.tombstoneSalt, v) });
   const sessionService = new SessionService({ sessions: sessionRepo, config });
   const recheckGrading = new RecheckGradingService({ rechecks, questions, attempts, draws, examPasses, audit, config });
   const feynmanReviewer = config.llmEndpoint
@@ -320,7 +324,16 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   app.delete('/api/users/:user_id/data', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
     const { user_id } = request.params as { user_id: string };
     const now = config.clock.now().toISOString();
+    const actor = request.identity!;
+    if (actor.userId !== user_id && actor.role === 'admin') {
+      const guard = userService.assertCanDelete(user_id);
+      if (!guard.ok) return reply.code(guard.status).send({ error: guard.error });
+    }
     const wasDeleted = deleted.isDeleted(user_id);
+    const unionRow = userRepo.get(user_id);
+    if (unionRow?.unionId) unionHistory.record(hmacUser(config.tombstoneSalt, unionRow.unionId), 'deleted', now);
+    // assist_jobs follow feynman submissions of this user
+    for (const f of feynmanRepo.byUser(user_id)) assistJobs.deleteBySubmission(f.id);
     attempts.deleteByUser(user_id);
     memory.deleteByUser(user_id);
     rechecks.deleteByUser(user_id);
@@ -460,6 +473,59 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return r.value;
   });
 
+  // ---------- Users stats / merge / oauth mock (v6) ----------
+  app.get('/api/users/stats', { preHandler: requireRole(['admin']) }, async () => userService.stats());
+  app.post('/api/users/:user_id/merge', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const body = (request.body ?? {}) as { target_user_id?: string };
+    const r = userService.merge(user_id, body.target_user_id ?? '', request.identity!.userId);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return r.value;
+  });
+  app.post('/api/auth/dingtalk/callback', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    if (!config.dingtalkOauthEnabled) return reply.code(404).send({ error: '未启用' });
+    const body = (request.body ?? {}) as { code?: string; state?: string };
+    const code = body.code ?? '';
+    if (!code.startsWith('mock:') || code.length <= 5 || code.length > 70) return reply.code(400).send({ error: 'code 非法' });
+    const unionId = code.slice(5);
+    const nowIso = config.clock.now().toISOString();
+    // 限流：每 admin 24h ≤100 次调用（按 audit 持久化计数）
+    const since = new Date(config.clock.now().getTime() - 24 * 3600 * 1000).toISOString();
+    const prior = audit.count({ action: 'auth.dingtalk.callback', actor: request.identity!.userId, fromIso: since });
+    if (prior >= 100) return reply.code(429).send({ error: '回调调用次数已达上限' });
+    const unionKey = hmacUser(config.tombstoneSalt, unionId).slice(0, 16);
+    const hist = unionHistory.get(hmacUser(config.tombstoneSalt, unionId));
+    if (hist === 'merged' || hist === 'deleted') {
+      audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: hist }, nowIso);
+      return reply.code(403).send({ error: hist === 'merged' ? 'account_merged' : 'account_deleted' });
+    }
+    let user = userRepo.getByUnion(unionId);
+    if (!user) {
+      const reg = userService.register({ unionId, role: 'learner' });
+      if (!reg.ok) { audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'register_failed' }, nowIso); return reply.code(reg.status).send({ error: reg.error }); }
+      user = userRepo.getByUnion(unionId)!;
+      audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'registered' }, nowIso);
+      return reply.code(201).send({ user_id: user.userId, role: user.role, status: user.status });
+    }
+    if (user.status === 'disabled') { audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'disabled' }, nowIso); return reply.code(403).send({ error: 'account_disabled' }); }
+    if (user.status === 'merged') { audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'merged' }, nowIso); return reply.code(403).send({ error: 'account_merged' }); }
+    if (user.status === 'deleted') { audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'deleted' }, nowIso); return reply.code(403).send({ error: 'account_deleted' }); }
+    audit.append(request.identity!.userId, 'auth.dingtalk.callback', 'oauth', { union_key: unionKey, status: 'active' }, nowIso);
+    return { user_id: user.userId, role: user.role, status: user.status };
+  });
+  app.get('/api/admin/overview', { preHandler: requireRole(['admin']) }, async () => {
+    const latestRun = schedulerRuns.list(1)[0];
+    return {
+      users: userRepo.count(),
+      questions: questions.list().length,
+      attempts: attempts.all().length,
+      open_feedback: feedbackRepo.queue('open', 1).length,
+      pending_feynman: feynmanRepo.reviewQueue(1000).length,
+      last_scheduler: latestRun ? { task: latestRun.task, status: latestRun.status, local_date: latestRun.localDate, finished_at: latestRun.finishedAt } : null,
+      recent_audit: audit.count(),
+    };
+  });
+
   // ---------- Feedback (v4) ----------
   app.post('/api/questions/:id/feedback', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -502,13 +568,25 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   app.get('/api/stats/dimensions', { preHandler: requireRole(['admin']) }, async () => ({ dimensions: statsService.dimensions() }));
   app.get('/api/stats/must-know', { preHandler: requireRole(['admin']) }, async () => statsService.mustKnow());
   app.get('/api/stats/hardest', { preHandler: requireRole(['admin']) }, async () => ({ hardest: statsService.hardest() }));
+  app.get('/api/admin/audit/export', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const q = request.query as { action?: string; actor?: string; target?: string; from?: string; to?: string };
+    const { fromIso, toIsoExclusive, error } = auditRange(config, q.from, q.to);
+    if (error) return reply.code(400).send({ error });
+    const entries = audit.list(5000, { action: q.action, actor: q.actor, target: q.target, fromIso, toIsoExclusive });
+    const sections = [{ section: 'audit', rows: entries.map((e) => ({ key1: `${e.id}|${e.createdAt}`, key2: e.action, value: `${e.actor}|${e.target}|${JSON.stringify(e.detail)}` })) }];
+    const csv = toCsv(sections);
+    audit.append(request.identity!.userId, 'audit.export', 'audit', { rows: entries.length, format: 'csv' }, config.clock.now().toISOString());
+    return reply.type('text/csv; charset=utf-8').send(csv);
+  });
   app.get('/api/admin/audit', { preHandler: requireRole(['admin']) }, async (request, reply) => {
-    const q = request.query as { limit?: string; action?: string };
+    const q = request.query as { limit?: string; action?: string; actor?: string; target?: string; from?: string; to?: string };
     const rawLimit = q.limit === undefined ? 100 : Number(q.limit);
     if (q.limit !== undefined && (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 500)) {
       return reply.code(400).send({ error: 'limit 应为 1-500 的整数' });
     }
-    const entries = audit.list(rawLimit, q.action);
+    const { fromIso, toIsoExclusive, error } = auditRange(config, q.from, q.to);
+    if (error) return reply.code(400).send({ error });
+    const entries = audit.list(rawLimit, { action: q.action, actor: q.actor, target: q.target, fromIso, toIsoExclusive });
     return { entries };
   });
 
@@ -639,18 +717,47 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const s = feynmanService.get(Number(id)) as { userId?: string; assist?: unknown } | undefined;
     if (!s) return reply.code(404).send({ error: '提交不存在' });
     if (s.userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(404).send({ error: '提交不存在' });
-    return s;
+    const assistRow = db.prepare('SELECT assist_json FROM feynman_submission WHERE id = ?').get(Number(id)) as { assist_json?: string } | undefined;
+    const assist = assistRow?.assist_json ? JSON.parse(assistRow.assist_json) : undefined;
+    return { ...s, assist };
   });
-  app.post('/api/feynman/submissions/:id/assist', { preHandler: requireRole(['admin']) }, async (request, reply) => {
-    const { id } = request.params as { id: string };
-    const sub = feynmanService.get(Number(id)) as { answerText?: string; questionId?: string } | undefined;
-    if (!sub) return reply.code(404).send({ error: '提交不存在' });
+  const runAssist = async (subId: number): Promise<{ ok: true; assist: unknown } | { ok: false }> => {
+    const sub = feynmanService.get(subId) as { answerText?: string; questionId?: string } | undefined;
+    if (!sub) return { ok: false };
     const q = questionService.get(sub.questionId ?? '');
     const rubric = (q?.rubric as string[] | null) ?? [];
     const result = await feynmanReviewer.check(sub.answerText ?? '', rubric);
     const clean = sanitizeAssist(result);
-    db.prepare('UPDATE feynman_submission SET assist_json = ? WHERE id = ?').run(JSON.stringify(clean), Number(id));
-    return { id: Number(id), assist: clean };
+    db.prepare('UPDATE feynman_submission SET assist_json = ? WHERE id = ?').run(JSON.stringify(clean), subId);
+    return { ok: true, assist: clean };
+  };
+  app.post('/api/feynman/submissions/:id/assist', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const q = request.query as { async?: string };
+    const sub = feynmanService.get(Number(id));
+    if (!sub) return reply.code(404).send({ error: '提交不存在' });
+    if (q.async === '1' || q.async === 'true') {
+      const jobId = assistJobs.insert(Number(id), config.clock.now().toISOString());
+      return reply.code(202).send({ job_id: jobId, status: 'pending' });
+    }
+    const result = await runAssist(Number(id));
+    if (!result.ok) return reply.code(404).send({ error: '提交不存在' });
+    return { id: Number(id), assist: result.assist };
+  });
+  app.get('/api/feynman/assist/jobs/:id', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const job = assistJobs.get(Number(id));
+    if (!job) return reply.code(404).send({ error: '任务不存在' });
+    return job;
+  });
+  app.post('/api/feynman/assist/jobs/process', { preHandler: requireRole(['admin']) }, async () => {
+    let processed = 0; let failed = 0;
+    for (const job of assistJobs.pending()) {
+      const r = await runAssist(job.submissionId);
+      if (r.ok) { assistJobs.finish(job.id, 'done', config.clock.now().toISOString()); processed += 1; }
+      else { assistJobs.finish(job.id, 'failed', config.clock.now().toISOString()); failed += 1; }
+    }
+    return { processed, failed };
   });
   app.post('/api/feynman/submissions/:id/review', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
