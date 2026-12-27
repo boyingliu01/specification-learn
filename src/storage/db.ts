@@ -218,6 +218,14 @@ export function migrate(db: Db): void {
       finished_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_assist_jobs_status ON assist_jobs(status);
+    CREATE TABLE IF NOT EXISTS recheck_grades (
+      task_id INTEGER NOT NULL,
+      user_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      correct INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (task_id, user_id, question_id)
+    );
   `);
   // Idempotent column additions
   try {

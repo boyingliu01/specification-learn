@@ -20,8 +20,18 @@
         <div class="bar"><i :style="{ width: pct(d.correctRate) }"></i></div>
       </div>
       <h3>遗忘曲线</h3>
-      <div v-for="b in report.forgettingCurve?.buckets ?? []" :key="b.label">
-        {{ b.label }}: {{ b.attempts }} 次，正确率 {{ pct(b.correctRate) }}
+      <div v-for="b in report.forgettingCurve?.buckets ?? []" :key="b.label" class="dim">
+        <span>{{ b.label }}: {{ b.attempts }} 次，正确率 {{ pct(b.correctRate) }}</span>
+        <div class="bar"><i :style="{ width: pct(b.correctRate) }"></i></div>
+      </div>
+      <h3>薄弱点</h3>
+      <div v-if="weaknesses">
+        <div v-for="d in weaknesses.dimensions" :key="d.dimension" class="dim">
+          <span>{{ d.dimension }} 错率 {{ pct(d.wrongRate) }}（{{ d.attempts }} 次 / {{ d.users }} 人）</span>
+          <div class="bar"><i :style="{ width: pct(d.wrongRate), background: '#dc2626' }"></i></div>
+        </div>
+        <p class="meta">待补强必考题：{{ weaknesses.forgottenMustKnow?.notPassed ?? 0 }} 人次，未覆盖 {{ weaknesses.forgottenMustKnow?.uncovered ?? 0 }} 人次</p>
+        <ul><li v-for="q in weaknesses.questions.slice(0, 10)" :key="q.questionId">{{ q.questionId }} — 错率 {{ pct(q.wrongRate) }}（{{ q.attempts }} 次）</li></ul>
       </div>
       <h3>高危题</h3>
       <ul><li v-for="q in report.hardest" :key="q.questionId">{{ q.questionId }}（{{ q.attempts }} 次，错率 {{ pct(q.wrongRate) }}）</li></ul>
@@ -32,10 +42,13 @@
 import { onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { pct } from '../format.js';
-const month = ref(''); const report = ref<any>(null); const error = ref('');
+const month = ref(''); const report = ref<any>(null); const weaknesses = ref<any>(null); const error = ref('');
 async function load() {
   error.value = '';
-  try { report.value = await api.get<any>(`/api/stats/report${month.value ? `?month=${encodeURIComponent(month.value)}` : ''}`); } catch (e: any) { error.value = e.message; }
+  try {
+    report.value = await api.get<any>(`/api/stats/report${month.value ? `?month=${encodeURIComponent(month.value)}` : ''}`);
+    weaknesses.value = await api.get<any>('/api/stats/weaknesses');
+  } catch (e: any) { error.value = e.message; }
 }
 async function exportCsv() {
   error.value = '';

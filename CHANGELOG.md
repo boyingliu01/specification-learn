@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-27
+
+### Added
+- GET /api/recheck/:id/questions [learner/editor/admin 本人或 admin]：返回 {task_id,user_id,question_ids,questions,missing}（剥离答案；非 published 题进 missing）
+- GET /api/recheck/:id/result [本人或 admin]：recheck_grades 快照（task 作用域），{total,judgeable,correct,passed,partial,draw_status,items}；未判分 409 not_graded
+- 新表 recheck_grades（提交时快照每题正确性）
+- GET /api/questions/:id/learner：learner 可读的剥离题面
+- GET /api/questions/:id/feedback [admin]：该题全部反馈（含 user_id）
+- web：Recheck 页用新端点 + 结果页每题对错 + 反馈按钮；Practice 结果区"这题有问题"（reason 下拉）；AdminFeedback 题干预览/reason 中文/note/状态切换；AdminStats 遗忘曲线条形图 + 薄弱点区块；labels.ts
+
+### Fixed
+- result passed 分母 = task 题集总数（快照不完整 → partial + 不通过）
+- result items 只含 task 题集
 ## [0.7.0] - 2026-12-27
 
 ### Added

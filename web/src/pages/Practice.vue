@@ -22,6 +22,16 @@
         <p class="meta">出处：{{ result.source }}</p>
         <p class="meta">下次复习：{{ result.memory?.due_at?.slice(0, 10) }}（间隔 {{ result.memory?.interval_days }} 天）</p>
         <div v-if="result.similar?.length"><h4>相似题</h4><ul><li v-for="s in result.similar" :key="s.id">{{ s.prompt }}</li></ul></div>
+        <div class="feedback">
+          <select v-model="feedbackReason" :disabled="feedbackSent">
+            <option value="ambiguous">表述有歧义</option>
+            <option value="wrong_answer">答案有误</option>
+            <option value="outdated">内容过时</option>
+            <option value="typo">错别字</option>
+            <option value="other">其他</option>
+          </select>
+          <button class="secondary" :disabled="feedbackSent" @click="sendFeedback">{{ feedbackSent ? '已反馈' : '这题有问题' }}</button>
+        </div>
       </div>
     </div>
   </div>
@@ -37,9 +47,15 @@ const question = ref<any>(null);
 const answer = ref('');
 const submitting = ref(false);
 const result = ref<any>(null);
+const feedbackReason = ref('ambiguous');
+const feedbackSent = ref(false);
+async function sendFeedback() {
+  if (!question.value) return;
+  try { await api.post(`/api/questions/${question.value.id}/feedback`, { reason: feedbackReason.value }); feedbackSent.value = true; } catch (e: any) { error.value = e.message; }
+}
 
 async function load() {
-  loading.value = true; error.value = ''; result.value = null; answer.value = '';
+  loading.value = true; error.value = ''; result.value = null; answer.value = ''; feedbackSent.value = false;
   try {
     const r = await api.get<any>('/api/practice/today?limit=1');
     question.value = r.questions?.[0] ?? null;

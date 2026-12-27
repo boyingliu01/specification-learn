@@ -22,6 +22,7 @@ export class RecheckGradingService {
       draws: ExamDrawRepository;
       examPasses: ExamPassRepository;
       audit: AuditRepository;
+      grades?: import('../storage/repositories.js').RecheckGradeRepository;
       config: AppConfig;
     },
   ) {}
@@ -48,6 +49,7 @@ export class RecheckGradingService {
       return { ok: false, status: 409, error: '没有可判分题目' };
     }
     const answerById = new Map(answers.map((a) => [a.question_id, a.answer]));
+    const snapshots: { questionId: string; correct: boolean }[] = [];
     let correct = 0;
     for (const id of judgeableIds) {
       const q = questions.get(id)!;
@@ -58,7 +60,10 @@ export class RecheckGradingService {
         userId, questionId: id, correct: isCorrect, answer: JSON.stringify(ans ?? ''),
         latencyMs: 0, source: 'recheck', createdAt: now.toISOString(),
       });
+      snapshots.push({ questionId: id, correct: isCorrect });
     }
+    // snapshot all grades first (atomicity: only after all attempt inserts succeed)
+    for (const snap of snapshots) this.deps.grades?.record(taskId, userId, snap.questionId, snap.correct, now.toISOString());
     const passed = correct >= Math.ceil(judgeableIds.length * 0.6);
     const drawStatus = passed ? 'completed' : 'failed';
     draws.setStatus(draw.id, drawStatus);

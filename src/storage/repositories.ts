@@ -965,3 +965,19 @@ export class AssistJobRepository {
 function rowToJob(r: any): AssistJobRecord {
   return { id: r.id, submissionId: r.submission_id, status: r.status, createdAt: r.created_at, finishedAt: r.finished_at };
 }
+
+
+export class RecheckGradeRepository {
+  constructor(private readonly db: Db) {}
+
+  record(taskId: number, userId: string, questionId: string, correct: boolean, at: string): void {
+    this.db.prepare(
+      'INSERT INTO recheck_grades (task_id, user_id, question_id, correct, created_at) VALUES (?,?,?,?,?) ON CONFLICT(task_id, user_id, question_id) DO UPDATE SET correct = excluded.correct, created_at = excluded.created_at',
+    ).run(taskId, userId, questionId, correct ? 1 : 0, at);
+  }
+
+  byTask(taskId: number, userId: string): { questionId: string; correct: boolean }[] {
+    return (this.db.prepare('SELECT question_id, correct FROM recheck_grades WHERE task_id = ? AND user_id = ? ORDER BY question_id').all(taskId, userId) as any[])
+      .map((r) => ({ questionId: r.question_id, correct: !!r.correct }));
+  }
+}
