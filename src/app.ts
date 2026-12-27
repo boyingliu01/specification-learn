@@ -696,7 +696,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const levels = [1, 2, 3].map((d) => {
       const n = published.filter((q) => q.difficulty === d).length;
       return { difficulty: d, questions: n, percent: total === 0 ? 0 : Math.round((n / total) * 10000) / 10000 };
-    }).filter((l) => total > 0);
+    });
     return { levels: total === 0 ? [] : levels };
   });
   app.get('/api/stats/recheck', { preHandler: requireRole(['admin']) }, async (request) => {
