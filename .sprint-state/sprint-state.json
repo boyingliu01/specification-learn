@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261227-67",
   "task_description": "规范学习助手 v6：last-admin 保护与账号治理 + 尝试限流（recheck attempts/feedback）+ 管理后台数据导出（CSV）与审计查询增强 + 钉钉 OAuth 模拟（本地回调 stub）与用户生命周期 + assist 渲染转义契约与异步化准备",
-  "phase": 4,
+  "phase": 5,
   "status": "in_progress",
   "started_at": "2026-12-27T03:42:53.237Z",
   "phase_history": [
@@ -26,14 +26,24 @@
     {
       "phase": 3,
       "phase_name": "BUILD",
-      "status": "in_progress",
-      "started_at": "2026-12-27T03:49:30.679Z"
+      "status": "completed",
+      "started_at": "2026-12-27T03:49:30.679Z",
+      "completed_at": "2026-12-27T03:58:44.846Z",
+      "duration_seconds": 554
     },
     {
       "phase": 4,
       "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-27T03:54:09.734Z",
+      "completed_at": "2026-12-27T03:58:45.897Z",
+      "duration_seconds": 276
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
       "status": "in_progress",
-      "started_at": "2026-12-27T03:54:09.734Z"
+      "started_at": "2026-12-27T03:58:51.692Z"
     }
   ],
   "isolation": {
@@ -48,7 +58,13 @@
     "specification": ".sprint-state/phase-outputs/specification.yaml",
     "slices": ".sprint-state/phase-outputs/slices-manifest.json",
     "requirements_reviewed": ".sprint-state/phase-outputs/requirements-reviewed.json",
-    "delphi_verdict": "APPROVED"
+    "delphi_verdict": "APPROVED",
+    "implementation": "src/",
+    "tests": "test/",
+    "coverage": "92.7%",
+    "review_report": ".sprint-state/phase-outputs/review-report.md",
+    "alignment": ".sprint-state/phase-outputs/test-alignment-report.json",
+    "feedback_log": ".sprint-state/phase-outputs/feedback-log.md"
   },
   "metrics": {}
 }

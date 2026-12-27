@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.0] - 2026-12-27
+
+### Added
+- last-admin 保护（事务内：降级/禁用/合并/被删/自删；bootstrap admin 存在时允许自删）+ GET /api/users/stats
+- union_id_history 墓碑（HMAC union_key）：合并/删除后 union 不可经 register/resolve/callback 复活
+- 用户合并 POST /api/users/:id/merge [admin]：原地迁移 11 表 + recheck_schedule；源 status=merged union NULL；源请求 403 account_merged
+- 限流：recheck attempts 每用户 24h ≤5（429）；feedback 全局每用户 24h ≤20（429）
+- 审计增强：GET /api/admin/audit?action=&actor=&target=&from=&to=（SQL 过滤）；GET /api/admin/audit/export CSV（逐字段转义+BOM+audit.export）；GET /api/admin/overview
+- 钉钉 OAuth mock：POST /api/auth/dingtalk/callback [admin]（默认关闭 dingtalkOauthEnabled；code mock:<union>；自动注册 learner；限流 100/24h；审计 union_key 摘要）
+- assist 异步：assist_jobs 表 + assist?async=1（202 job）+ GET jobs/:id + POST jobs/process；删除用户级联 assist_jobs
+
+### Fixed
+- merge 事务内 per-table try/catch 吞异常 → 异常回滚
+- register 未查 union 墓碑 → 403（防账号复活）
+- 审计导出逐字段公式注入转义
 ## [0.5.0] - 2026-12-27
 
 ### Added
