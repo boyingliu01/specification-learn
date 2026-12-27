@@ -1,4 +1,0 @@
-# Phase 3/6 BUILD — Summary (v6)
-
-- 新增：union_id_history、assist_jobs 表；repositories 增加 UnionHistoryRepository/AssistJobRepository、AuditRepository.list 全过滤（action/actor/target/from/to）与 count；UserService：last-admin 事务校验（setRole/setStatus/merge/删除）、stats()、assertCanDelete、merge（原地 UPDATE 迁移 11 表 + recheck_schedule + 墓碑 + status=merged + union NULL）、effectiveRole/resolveByUnion 拒绝 merged；app.ts：/api/users/stats、/api/users/:id/merge、/api/auth/dingtalk/callback（默认关闭；admin；限流 100/24h；union_key HMAC；审计）、/api/admin/overview、/api/admin/audit/export（CSV+BOM+转义+audit.export）、/api/feynman/submissions/:id/assist?async=1、/api/feynman/assist/jobs/:id、/api/feynman/assist/jobs/process；recheck attempts 5/24h 429；feedback 全局 20/24h 429；删除用户级联 union 墓碑 history + assist_jobs。
-- 测试：16 文件 130 tests 通过；覆盖率 92.7%；tsc/eslint/build 通过。

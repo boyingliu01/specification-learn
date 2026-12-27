@@ -1,1 +1,0 @@
-{"change_type":"新增功能（v6 增量）","metrics":{"ref_count":0,"cross_module_count":4,"circular_dep":false,"public_api_count":8,"test_file_count":14},"estimated_level":"标准","recommended_flow":"完整 Sprint Flow (6 phases), 3 专家 Delphi ≥90%","risk_warnings":["跨 services/user-service、recheck、feedback、app、http 多目录"],"user_decision":"accepted"}
