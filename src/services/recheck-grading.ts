@@ -22,6 +22,7 @@ export class RecheckGradingService {
       draws: ExamDrawRepository;
       examPasses: ExamPassRepository;
       audit: AuditRepository;
+      grades?: import('../storage/repositories.js').RecheckGradeRepository;
       config: AppConfig;
     },
   ) {}
@@ -58,6 +59,7 @@ export class RecheckGradingService {
         userId, questionId: id, correct: isCorrect, answer: JSON.stringify(ans ?? ''),
         latencyMs: 0, source: 'recheck', createdAt: now.toISOString(),
       });
+      this.deps.grades?.record(taskId, userId, id, isCorrect, now.toISOString());
     }
     const passed = correct >= Math.ceil(judgeableIds.length * 0.6);
     const drawStatus = passed ? 'completed' : 'failed';

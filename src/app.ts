@@ -1,15 +1,15 @@
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { envConfig, type AppConfig } from './config.js';
+import { envConfig, businessDate, type AppConfig } from './config.js';
 import { openDb, type Db } from './storage/db.js';
 import {
   QuestionRepository, AttemptRepository, MemoryRepository, RecheckRepository, CheckinRepository,
   AuditRepository, IdempotencyRepository, NonceRepository, UserDeletedRepository,
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
-  UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository,
+  UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository, RecheckGradeRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
-import { PracticeService } from './services/practice-service.js';
+import { PracticeService, toLearnerQuestion } from './services/practice-service.js';
 import { StatsService } from './services/stats-service.js';
 import { RecheckService } from './services/recheck-service.js';
 import { NotificationService } from './services/notification-service.js';
@@ -69,10 +69,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const userRepo = new UserRepository(db);
   const unionHistory = new UnionHistoryRepository(db);
   const assistJobs = new AssistJobRepository(db);
+  const recheckGrades = new RecheckGradeRepository(db);
   const sessionRepo = new LearningSessionRepository(db);
   const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config, db, unionHistory, hmacTombstone: (v: string) => hmacUser(config.tombstoneSalt, v) });
   const sessionService = new SessionService({ sessions: sessionRepo, config });
-  const recheckGrading = new RecheckGradingService({ rechecks, questions, attempts, draws, examPasses, audit, config });
+  const recheckGrading = new RecheckGradingService({ rechecks, questions, attempts, draws, examPasses, audit, grades: recheckGrades, config });
   const feynmanReviewer = config.llmEndpoint
     ? new LlmReviewer(config, new HeuristicReviewer())
     : new HeuristicReviewer();
@@ -540,6 +541,54 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       last_scheduler: latestRun ? { task: latestRun.task, status: latestRun.status, local_date: latestRun.localDate, finished_at: latestRun.finishedAt } : null,
       recent_audit: audit.count(),
     };
+  });
+
+  // ---------- v8: recheck questions/result + learner question + question feedback list ----------
+  app.get('/api/recheck/:id/questions', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const task = rechecks.get(Number(id));
+    const identity = request.identity!;
+    if (!task) return reply.code(404).send({ error: '抽考任务不存在' });
+    if (task.userId !== identity.userId && identity.role !== 'admin') return reply.code(404).send({ error: '抽考任务不存在' });
+    const questionsOut: unknown[] = [];
+    const missing: string[] = [];
+    for (const qid of task.questionIds) {
+      const q = questions.get(qid);
+      if (!q || q.status !== 'published') { missing.push(qid); continue; }
+      questionsOut.push(toLearnerQuestion(q));
+    }
+    return { task_id: task.id, user_id: task.userId, question_ids: task.questionIds, questions: questionsOut, missing };
+  });
+  app.get('/api/recheck/:id/result', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const task = rechecks.get(Number(id));
+    const identity = request.identity!;
+    if (!task) return reply.code(404).send({ error: '抽考任务不存在' });
+    if (task.userId !== identity.userId && identity.role !== 'admin') return reply.code(404).send({ error: '抽考任务不存在' });
+    const rows = recheckGrades.byTask(task.id, task.userId);
+    if (rows.length === 0) return reply.code(409).send({ error: 'not_graded' });
+    const correct = rows.filter((r) => r.correct).length;
+    const now = config.clock.now();
+    const localMonth = businessDate(now, config.timezone).slice(0, 7);
+    const draw = draws.latestFor(localMonth, task.userId);
+    return {
+      task_id: task.id, total: task.questionIds.length, judgeable: rows.length, correct,
+      passed: correct >= Math.ceil(rows.length * 0.6), draw_status: draw?.status ?? 'unknown',
+      items: rows.map((r) => ({ question_id: r.questionId, correct: r.correct })),
+    };
+  });
+  app.get('/api/questions/:id/learner', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const q = questions.get(id);
+    if (!q || q.status !== 'published') return reply.code(404).send({ error: '题目不存在' });
+    return { question: toLearnerQuestion(q) };
+  });
+  app.get('/api/questions/:id/feedback', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const q = questions.get(id);
+    if (!q) return reply.code(404).send({ error: '题目不存在' });
+    const rows = db.prepare('SELECT * FROM question_feedback WHERE question_id = ? ORDER BY id DESC LIMIT 200').all(id) as any[];
+    return { question_id: id, feedback: rows.map((r) => ({ id: r.id, reason: r.reason, comment: r.comment, status: r.status, resolution: r.resolution, resolution_note: r.resolution_note, created_at: r.created_at })) };
   });
 
   // ---------- Feedback (v4) ----------
