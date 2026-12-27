@@ -80,9 +80,9 @@ describe('users / identity resolution (v5)', () => {
     expect(crossDelete.statusCode).toBe(403);
     const crossRead = await inject(ctx, { method: 'GET', url: '/api/users/u2/progress', user: 'd1', role: 'learner' });
     expect(crossRead.statusCode).toBe(403);
+    // v6: deleted union is tombstoned in union_id_history → register 403 (no resurrection)
     const revive = await inject(ctx, { method: 'POST', url: '/api/users/register', user: 'admin', role: 'admin', body: { union_id: 'd1' } });
-    expect(revive.statusCode).toBe(201);
-    expect((await inject(ctx, { method: 'GET', url: '/api/practice/today', user: 'd1', role: 'learner' })).statusCode).toBe(200);
+    expect(revive.statusCode).toBe(403);
   });
 
   it('learning sessions: start/end/idempotent/single-active/other-user 404', async () => {

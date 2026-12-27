@@ -1,0 +1,25 @@
+{
+  "alignment_status": "PASS",
+  "head_commit": "07ae6addf1d55bc0289242fdb7a5152cbc80dbd7",
+  "spec_hash": "85fcf5e3b2feb3e4f0921a76f226f5f2990a91c2509995edbaa5b97a7cc60f52",
+  "spec_path": ".sprint-state/phase-outputs/specification.yaml",
+  "req_test_mapping": {
+    "REQ-601": "test/v6.test.ts",
+    "REQ-602": "test/v6.test.ts",
+    "REQ-603": "test/v6.test.ts",
+    "REQ-604": "test/v6b.test.ts",
+    "REQ-605": "test/v6b.test.ts",
+    "REQ-606": "test/v6b.test.ts",
+    "REQ-607": "test/v6b.test.ts"
+  },
+  "ac_assertion_mapping": {
+    "AC-601": "covered",
+    "AC-602": "covered",
+    "AC-603": "covered",
+    "AC-604": "covered",
+    "AC-605": "covered",
+    "AC-606": "covered",
+    "AC-607": "covered"
+  },
+  "timestamp": "2026-12-27T03:58:43.830216Z"
+}

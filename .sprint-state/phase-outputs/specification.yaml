@@ -1,0 +1,66 @@
+specification:
+  title: 规范学习助手 v6 — 账号治理 / 限流 / 审计导出 / OAuth mock / assist 异步
+  requirements:
+    - id: REQ-601
+      description: last-admin 保护：同事务校验 PUT role 降级/disable/merge 源/被 admin 删除的最后一个 active admin → 409 last_admin（本人自删允许但审计）；GET /api/users/stats [admin]{by_role,by_status,bootstrap,total}。
+      priority: critical
+    - id: REQ-602
+      description: 限流：POST /api/recheck/:id/attempts 每用户 24h ≤5（第 6 次 429，按 attempt source='recheck' 计数）；POST /api/questions/:id/feedback 每用户 24h 全局 ≤20（429）；同题 ≤3 保留。
+      priority: high
+    - id: REQ-603
+      description: 审计增强：GET /api/admin/audit?action=&actor=&target=&from=&to=（SQL 过滤，from/to 业务日）；GET /api/admin/audit/export [admin] CSV（id,actor,action,target,detail,created_at；BOM；公式转义；≤5000 行；写 audit.export）；GET /api/admin/overview [admin]。
+      priority: high
+    - id: REQ-604
+      description: 钉钉 OAuth mock：POST /api/auth/dingtalk/callback [admin]（默认关闭 dingtalkOauthEnabled=false → 404；DINGTALK_OAUTH_ENABLED=1 开启）；code='mock:<unionId>'；先查 union_id_history（merged/deleted → 403）；未注册自动注册 learner（审计 user.register）；active 200；disabled 403；非 mock 400；每 admin 24h ≤100 次（按 audit auth.dingtalk.callback 计数）；写审计（union_key HMAC 前 16 + status）。
+      priority: critical
+    - id: REQ-605
+      description: 用户合并 POST /api/users/:id/merge [admin]{target_user_id}：原地 UPDATE 迁移（attempt/memory_state/checkin/feynman_submission/exam_pass/exam_draw/notification_log/learning_session/question_feedback/user_preference/recheck_task/recheck_schedule.picked）ID 保留；写 union_id_history(merged) + 源 union_id=NULL + status='merged'（同事务）；源为 last-admin → 409；源=目标 400；源 deleted/merged 409；审计 user.merge。
+      priority: high
+    - id: REQ-606
+      description: merged 状态统一拒绝：effectiveRole 顺序 user_deleted → merged(403 account_merged) → disabled(403 account_disabled) → min(DB,header)；resolveByUnion 同步；callback 同步。
+      priority: critical
+    - id: REQ-607
+      description: assist 异步：assist_jobs(id,submission_id,status pending|done|failed,created_at,finished_at)；POST /api/feynman/submissions/:id/assist?async=1 → 202 {job_id}；GET /api/feynman/assist/jobs/:id [admin]；POST /api/feynman/assist/jobs/process [admin]；assist 写入 stripHtml；删除用户按 submission_id 级联删 assist_jobs。
+      priority: medium
+  acceptance_criteria:
+    - id: AC-601
+      requirement: REQ-601
+      criteria: 最后一个 admin 降级/禁用/merge/被删 → 409 last_admin 且 DB 不变；有第二个 admin 时允许；users/stats 正确；本人自删允许。
+      test_type: integration
+    - id: AC-602
+      requirement: REQ-602
+      criteria: recheck attempts 第 6 次 429；feedback 跨题第 21 条 429；同题 ≤3 仍生效。
+      test_type: integration
+    - id: AC-603
+      requirement: REQ-603
+      criteria: audit?actor/action/target/from/to SQL 过滤（limit 后不丢）；export CSV 200、BOM、公式转义、audit.export 审计；overview 字段齐全。
+
+    - id: AC-604
+      requirement: REQ-604
+      criteria: 未开启 → 404；开启后 mock code 已注册 200、未注册自动注册 learner（审计 user.register）、disabled 403、非 mock 400、merged union 403 且无新 users 行；第 101 次 429。
+      test_type: integration
+    - id: AC-605
+      requirement: REQ-605
+      criteria: merge 后源数据在目标下可见（attempts/memory/feynman 等）；源请求 403 account_merged；源 union 调 callback 403 无新行；源为 last admin 409；源=目标 400。
+      test_type: integration
+    - id: AC-606
+      requirement: REQ-606
+      criteria: merged 用户带原 header 请求任意非 public 路由 → 403 account_merged；/api/auth/resolve 403；status 顺序正确。
+      test_type: integration
+    - id: AC-607
+      requirement: REQ-607
+      criteria: async=1 → 202 job；process → done + submission.assist_json 有值；GET job 状态；同步路径不变；删除用户后 assist_jobs 无残留。
+      test_type: integration
+  design_decisions:
+    - id: DD-601
+      decision: union_id_history 墓碑（HMAC union_key）阻止 merged/deleted 经 callback 复活
+      rationale: 防账号复活与角色预言
+      alternatives_considered: 仅 union_id 置 NULL（否决：可自动注册复活）
+    - id: DD-602
+      decision: last-admin 校验在 SQLite 事务内，覆盖 降级/禁用/merge/删除四条路径
+      rationale: 防管理面锁死
+      alternatives_considered: 仅 role 变更校验（否决）
+    - id: DD-603
+      decision: OAuth callback 默认关闭 + admin 权限 + HMAC 签名 + 限流 100/24h + 审计
+      rationale: 信任边界与可审计
+      alternatives_considered: 默认开启（否决）

@@ -205,6 +205,19 @@ export function migrate(db: Db): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_session_user ON learning_session(user_id);
+    CREATE TABLE IF NOT EXISTS union_id_history (
+      union_key TEXT PRIMARY KEY,
+      outcome TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS assist_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      submission_id INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_assist_jobs_status ON assist_jobs(status);
   `);
   // Idempotent column additions
   try {

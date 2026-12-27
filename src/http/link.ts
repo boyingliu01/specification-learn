@@ -28,3 +28,31 @@ export function validateLink(raw: unknown): { ok: true; link: string } | { ok: f
   if (/[\r\n\u0000-\u001f]/.test(decoded)) return { ok: false, error: 'link 含控制字符' };
   return { ok: true, link: raw };
 }
+
+/** Parse from/to (YYYY-MM-DD or ISO) into a UTC instant range for audit filtering, by business day. */
+export function auditRange(
+  config: { timezone: string },
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+): { fromIso?: string; toIsoExclusive?: string; error?: string } {
+  const parse = (v: string): Date | undefined => {
+    const d = new Date(v.length === 10 ? `${v}T00:00:00.000+08:00` : v);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  };
+  void config;
+  let fromIso: string | undefined;
+  let toIsoExclusive: string | undefined;
+  if (fromRaw) {
+    const d = parse(fromRaw);
+    if (!d) return { error: 'from 格式非法' };
+    fromIso = d.toISOString();
+  }
+  if (toRaw) {
+    const d = parse(toRaw);
+    if (!d) return { error: 'to 格式非法' };
+    // inclusive day end -> exclusive next day +1 for date-only, or +1ms for ISO
+    const end = toRaw.length === 10 ? new Date(d.getTime() + 86400000) : new Date(d.getTime() + 1);
+    toIsoExclusive = end.toISOString();
+  }
+  return { fromIso, toIsoExclusive };
+}

@@ -35,6 +35,10 @@ export class RecheckGradingService {
     const draw = draws.activeFor(localMonth, userId);
     if (!draw || draw.status !== 'pending') return { ok: false, status: 409, error: '该抽考已完成或未抽中' };
     if (JSON.stringify(draw.questionIds) !== JSON.stringify(task.questionIds)) return { ok: false, status: 409, error: '抽考任务与抽签记录不一致' };
+    const since = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
+    if (attempts.countByUserSourceSince(userId, 'recheck', since) >= 5) {
+      return { ok: false, status: 429, error: '抽考提交 24 小时内次数已达上限' };
+    }
     const judgeableIds = task.questionIds.filter((id) => {
       const q = questions.get(id);
       return q && q.status === 'published' && q.type !== 'feynman';
