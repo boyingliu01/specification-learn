@@ -35,21 +35,24 @@ export class MaintenanceService {
       audit_log: count("SELECT COUNT(*) AS c FROM audit_log WHERE created_at < ? AND action NOT IN ('maintenance.cleanup','audit.purged')", auditCutoff),
     };
     if (!dryRun) {
-      db.prepare('DELETE FROM idempotency WHERE created_at < ?').run(idemCutoff);
-      db.prepare('DELETE FROM nonce WHERE expires_at < ?').run(nowIso);
-      db.prepare('DELETE FROM notification_log WHERE created_at < ?').run(retentionCutoff);
-      db.prepare('DELETE FROM learning_session WHERE created_at < ?').run(retentionCutoff);
-      db.prepare('DELETE FROM recheck_grades WHERE created_at < ?').run(retentionCutoff);
-      db.prepare('DELETE FROM recheck_task WHERE created_at < ?').run(retentionCutoff);
-      if (deleted.audit_log! > 0) {
-        db.prepare("DELETE FROM audit_log WHERE created_at < ? AND action NOT IN ('maintenance.cleanup','audit.purged')").run(auditCutoff);
+      // one transaction: deletes + audit rows commit together (a mid-run failure leaves nothing purged)
+      db.transaction(() => {
+        db.prepare('DELETE FROM idempotency WHERE created_at < ?').run(idemCutoff);
+        db.prepare('DELETE FROM nonce WHERE expires_at < ?').run(nowIso);
+        db.prepare('DELETE FROM notification_log WHERE created_at < ?').run(retentionCutoff);
+        db.prepare('DELETE FROM learning_session WHERE created_at < ?').run(retentionCutoff);
+        db.prepare('DELETE FROM recheck_grades WHERE created_at < ?').run(retentionCutoff);
+        db.prepare('DELETE FROM recheck_task WHERE created_at < ?').run(retentionCutoff);
+        if (deleted.audit_log! > 0) {
+          db.prepare("DELETE FROM audit_log WHERE created_at < ? AND action NOT IN ('maintenance.cleanup','audit.purged')").run(auditCutoff);
+          db.prepare('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?,?,?,?,?)').run(
+            input.actor, 'audit.purged', 'audit_log', JSON.stringify({ deleted_count: deleted.audit_log, cutoff: auditCutoff }), nowIso,
+          );
+        }
         db.prepare('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?,?,?,?,?)').run(
-          input.actor, 'audit.purged', 'audit_log', JSON.stringify({ deleted_count: deleted.audit_log, cutoff: auditCutoff }), nowIso,
+          input.actor, 'maintenance.cleanup', 'maintenance', JSON.stringify({ retention_days: retention, audit_retention_days: auditRetention, deleted }), nowIso,
         );
-      }
-      db.prepare('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?,?,?,?,?)').run(
-        input.actor, 'maintenance.cleanup', 'maintenance', JSON.stringify({ retention_days: retention, audit_retention_days: auditRetention, deleted }), nowIso,
-      );
+      })();
     }
     return { ok: true, value: { dry_run: dryRun, retention_days: retention, audit_retention_days: auditRetention, deleted } };
   }

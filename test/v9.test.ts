@@ -138,3 +138,24 @@ describe('v9 recheck stats and feynman list', () => {
     expect(bad.statusCode).toBe(400);
   });
 });
+
+describe('v9 walkthrough fixes', () => {
+  it('back-to-back content PATCHes produce distinct revision versions', async () => {
+    const ctx = setupTestApp('2026-12-27T22:30:00.000Z');
+    await inject(ctx, { method: 'POST', url: '/api/questions', user: 'admin', role: 'admin', body: { id: 'b2b-1', type: 'single', dimension: 'd', difficulty: 1, prompt: 'orig', options: ['A', 'B'], answer: 'A', explanation: 'e', source: 's' } });
+    await inject(ctx, { method: 'PATCH', url: '/api/questions/b2b-1', user: 'admin', role: 'admin', body: { prompt: 'p1' } });
+    await inject(ctx, { method: 'PATCH', url: '/api/questions/b2b-1', user: 'admin', role: 'admin', body: { prompt: 'p2' } });
+    const revs = await inject(ctx, { method: 'GET', url: '/api/questions/b2b-1/revisions', user: 'admin', role: 'admin' });
+    const versions = revs.json().revisions.map((r: any) => r.version);
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(versions.length).toBe(2);
+    await ctx.close();
+  });
+  it('feynman total is caller-scoped (no global count leak)', async () => {
+    const ctx = setupTestApp('2026-12-27T22:30:00.000Z');
+    await ctx.db.prepare("INSERT INTO feynman_submission (user_id, question_id, answer_text, business_date, sampled, status, created_at) VALUES ('u2','q','x','2026-12-27',0,'pending','t')").run();
+    const r = await inject(ctx, { method: 'GET', url: '/api/feynman/submissions', user: 'u1', role: 'learner' });
+    expect(r.json().total).toBe(0);
+    await ctx.close();
+  });
+});
