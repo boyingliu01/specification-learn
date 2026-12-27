@@ -24,6 +24,10 @@ export function typeLabel(type: string): string {
   return TYPE_LABELS[type] ?? type;
 }
 
+export function difficultyLabel(d: number): string {
+  return { 1: '简单', 2: '中等', 3: '困难' }[d] ?? `难度${d}`;
+}
+
 export function drawStatusLabel(status: string): string {
   return { pending: '待作答', completed: '已通过', failed: '未通过', invalid: '已失效' }[status] ?? status;
 }

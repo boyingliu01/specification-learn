@@ -24,6 +24,11 @@
         <span>{{ b.label }}: {{ b.attempts }} 次，正确率 {{ pct(b.correctRate) }}</span>
         <div class="bar"><i :style="{ width: pct(b.correctRate) }"></i></div>
       </div>
+      <h3>难度分布</h3>
+      <div v-for="l in difficulty" :key="l.difficulty" class="dim">
+        <span>难度 {{ l.difficulty }}：{{ l.questions }} 题（{{ pct(l.percent) }}）</span>
+        <div class="bar"><i :style="{ width: pct(l.percent) }"></i></div>
+      </div>
       <h3>薄弱点</h3>
       <div v-if="weaknesses">
         <div v-for="d in weaknesses.dimensions" :key="d.dimension" class="dim">
@@ -42,12 +47,13 @@
 import { onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { pct } from '../format.js';
-const month = ref(''); const report = ref<any>(null); const weaknesses = ref<any>(null); const error = ref('');
+const month = ref(''); const report = ref<any>(null); const weaknesses = ref<any>(null); const difficulty = ref<any[]>([]); const error = ref('');
 async function load() {
   error.value = '';
   try {
     report.value = await api.get<any>(`/api/stats/report${month.value ? `?month=${encodeURIComponent(month.value)}` : ''}`);
     weaknesses.value = await api.get<any>('/api/stats/weaknesses');
+    difficulty.value = (await api.get<any>('/api/stats/difficulty')).levels;
   } catch (e: any) { error.value = e.message; }
 }
 async function exportCsv() {

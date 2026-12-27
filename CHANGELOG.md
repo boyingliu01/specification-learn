@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- 题目修订血缘：question_revision.root_id/parent_id（migrate 回填）；revise 写 root/parent；GET /api/questions/:id/lineage；GET /api/questions/revisions?root_id=
+- 修订发布：POST /api/questions/:id/publish-revision [admin]（同 root 旧 published 自动 retired + 每条 retired 审计；事务内）
+- 旧 publish/review/retire 对 revision-backed 成员 → 409 use_publish_revision；DELETE 有 revision 的成员 → 409 has_revisions
+- 清理调度：POST /api/scheduler/run {task:'cleanup', dry_run?} [admin]（租约 / dry_run 不占租约 / config retention ≥90 fail-fast / audit ≥180）
+- 难度分布：GET /api/stats/difficulty [admin]
+- web：AdminStats 难度分布条形；playwright e2e 配置 + smoke 用例（web/e2e）
+
+### Fixed
+- 清理 dry_run 不再占用当日租约
+- publish-revision 404 顺序、retired 审计、并发事务
 ## [0.9.0] - 2026-12-27
 
 ### Added

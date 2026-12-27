@@ -224,9 +224,12 @@ export function migrate(db: Db): void {
       version INTEGER NOT NULL,
       snapshot_json TEXT NOT NULL,
       actor TEXT NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      root_id TEXT,
+      parent_id TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_revision_question ON question_revision(question_id);
+    CREATE INDEX IF NOT EXISTS idx_revision_root ON question_revision(root_id);
     CREATE TABLE IF NOT EXISTS recheck_grades (
       task_id INTEGER NOT NULL,
       user_id TEXT NOT NULL,
@@ -241,4 +244,11 @@ export function migrate(db: Db): void {
     const cols = db.prepare('PRAGMA table_info(feynman_submission)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'assist_json')) db.exec('ALTER TABLE feynman_submission ADD COLUMN assist_json TEXT');
   } catch { /* table may not exist in fresh test contexts; CREATE handles it */ }
+  try {
+    const rcols = db.prepare('PRAGMA table_info(question_revision)').all() as { name: string }[];
+    if (!rcols.some((c) => c.name === 'root_id')) db.exec('ALTER TABLE question_revision ADD COLUMN root_id TEXT');
+    if (!rcols.some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE question_revision ADD COLUMN parent_id TEXT');
+    db.exec("UPDATE question_revision SET root_id = COALESCE(substr(question_id, 1, instr(question_id, '-v') - 1), question_id) WHERE root_id IS NULL");
+    db.exec("UPDATE question_revision SET parent_id = root_id WHERE parent_id IS NULL");
+  } catch { /* ignore */ }
 }

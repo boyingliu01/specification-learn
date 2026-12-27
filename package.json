@@ -1,6 +1,6 @@
 {
   "name": "specification-learn",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "规范学习助手（Specification Learn）learn-service",
   "type": "module",

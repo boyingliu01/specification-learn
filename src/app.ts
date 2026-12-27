@@ -238,6 +238,9 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
   app.delete('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const q = questionService.get(id);
+    if (!q) return reply.code(404).send({ error: '题目不存在' });
+    if (revisionRepo.hasForQuestion(id)) return reply.code(409).send({ error: 'has_revisions' });
     const result = questionService.remove(id, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     feedbackRepo.deleteByQuestion(id);
@@ -256,6 +259,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
   const transitionRoute = (target: 'review' | 'published' | 'retired') => async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
+    if (revisionRepo.hasForQuestion(id)) return reply.code(409).send({ error: 'use_publish_revision' });
     const result = questionService.update(id, { status: target }, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return { question: result.value };
@@ -669,6 +673,32 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     if (!questions.get(id) && revisionRepo.byQuestion(id).length === 0) return reply.code(404).send({ error: '题目不存在' });
     return { revisions: revisionService.list(id) };
   });
+  app.get('/api/questions/revisions', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
+    const q = request.query as { root_id?: string };
+    if (!q.root_id) return reply.code(400).send({ error: 'root_id 必填' });
+    return { revisions: revisionService.revisionsByRoot(q.root_id) };
+  });
+  app.get('/api/questions/:id/lineage', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const out = revisionService.lineage(id);
+    if (!out) return reply.code(404).send({ error: '题目不存在' });
+    return out;
+  });
+  app.post('/api/questions/:id/publish-revision', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const out = revisionService.publishRevision(id, request.identity!.userId);
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return out.value;
+  });
+  app.get('/api/stats/difficulty', { preHandler: requireRole(['admin']) }, async () => {
+    const published = questions.list({ status: 'published' });
+    const total = published.length;
+    const levels = [1, 2, 3].map((d) => {
+      const n = published.filter((q) => q.difficulty === d).length;
+      return { difficulty: d, questions: n, percent: total === 0 ? 0 : Math.round((n / total) * 10000) / 10000 };
+    });
+    return { levels: total === 0 ? [] : levels };
+  });
   app.get('/api/stats/recheck', { preHandler: requireRole(['admin']) }, async (request) => {
     const q = request.query as { months?: string };
     const months = Math.min(36, Math.max(1, Number(q.months ?? 6)));
@@ -839,8 +869,35 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   // ---------- Scheduler ----------
   app.get('/api/scheduler/status', { preHandler: requireRole(['admin']) }, async () => scheduler.status());
   app.post('/api/scheduler/run', { preHandler: requireRole(['admin']) }, async (request, reply) => {
-    const body = (request.body ?? {}) as { task?: string };
+    const body = (request.body ?? {}) as { task?: string; dry_run?: boolean };
     const task = body.task ?? 'all';
+    if (task === 'cleanup') {
+      const now = config.clock.now();
+      const localDate = businessDate(now, config.timezone);
+      if ((body.dry_run as boolean | undefined) === true) {
+        const out = maintenanceService.cleanup({
+          retention_days: config.maintenanceRetentionDays, audit_retention_days: config.auditRetentionDays,
+          dry_run: true, actor: request.identity!.userId,
+        });
+        if (!out.ok) return reply.code(out.status).send({ error: out.error });
+        return { task: 'cleanup', dry_run: true, deleted: out.value.deleted, skipped: false };
+      }
+      const lease = new Date(now.getTime() + config.scheduler.leaseSeconds * 1000).toISOString();
+      const claimed = schedulerRuns.claim('cleanup', localDate, now.toISOString(), lease);
+      if (!claimed) return { task: 'cleanup', skipped: true, reason: schedulerRuns.get('cleanup', localDate)?.status === 'success' ? 'done' : 'in_flight' };
+      try {
+        const out = maintenanceService.cleanup({
+          retention_days: config.maintenanceRetentionDays, audit_retention_days: config.auditRetentionDays,
+          dry_run: body.dry_run === true, actor: request.identity!.userId,
+        });
+        if (!out.ok) { schedulerRuns.finish('cleanup', localDate, 'failed', out, config.clock.now().toISOString()); return reply.code(out.status).send({ error: out.error }); }
+        schedulerRuns.finish('cleanup', localDate, 'success', out.value, config.clock.now().toISOString());
+        return { task: 'cleanup', dry_run: out.value.dry_run, deleted: out.value.deleted, skipped: false };
+      } catch (e) {
+        schedulerRuns.finish('cleanup', localDate, 'failed', { error: (e as Error).message }, config.clock.now().toISOString());
+        throw e;
+      }
+    }
     let result: RunResult | RunResult[];
     if (task === 'daily') result = await scheduler.runDaily();
     else if (task === 'due') result = await scheduler.runDue();
