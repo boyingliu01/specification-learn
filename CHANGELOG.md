@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0] - 2026-12-27
+
+### Added
+- web/ 前端（Vue 3 + Vite + TS，手写 hash 路由）：学习页（每日一练/学习页/抽考页）+ 管理后台（首页概览/题库/反馈队列/统计/审计）
+- 后端静态托管：GET /、GET /assets/*（路径规范化+realpath 防穿越、隐藏文件/目录 404、非 GET 405、nosniff+CSP+no-cache）
+- GET /api/admin/dashboard [admin] 聚合端点
+- server.ts 生产 fail-fast（NODE_ENV=production 缺 GATEWAY_SECRET → 退出）
+- 根 scripts：build:web / test:web
+
+### Fixed
+- 无 GATEWAY_SECRET 时非 public 路由一律 401（不信任客户端 x-role 头）
+- eslint 忽略 web/dist
 ## [0.6.0] - 2026-12-27
 
 ### Added
