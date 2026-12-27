@@ -7,6 +7,7 @@ import {
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
   UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository, RecheckGradeRepository,
+  QuestionRevisionRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService, toLearnerQuestion } from './services/practice-service.js';
@@ -15,6 +16,8 @@ import { RecheckService } from './services/recheck-service.js';
 import { NotificationService } from './services/notification-service.js';
 import { FeynmanService } from './services/feynman-service.js';
 import { ReportService } from './services/report-service.js';
+import { MaintenanceService } from './services/maintenance-service.js';
+import { RevisionService } from './services/revision-service.js';
 import { FeedbackService } from './services/feedback-service.js';
 import { seedQuestions, buildBulkSeed } from './seed.js';
 import { UserService } from './services/user-service.js';
@@ -70,6 +73,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const unionHistory = new UnionHistoryRepository(db);
   const assistJobs = new AssistJobRepository(db);
   const recheckGrades = new RecheckGradeRepository(db);
+  const revisionRepo = new QuestionRevisionRepository(db);
   const sessionRepo = new LearningSessionRepository(db);
   const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config, db, unionHistory, hmacTombstone: (v: string) => hmacUser(config.tombstoneSalt, v) });
   const sessionService = new SessionService({ sessions: sessionRepo, config });
@@ -91,7 +95,9 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const recheckService = new RecheckService(rechecks, questions, audit, config.clock);
   const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
-  const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, config });
+  const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, recheckDraws: { byLocalMonth: (m: string) => draws.byLocalMonth(m).map((d) => ({ userId: d.userId, status: d.status })) }, config });
+  const maintenanceService = new MaintenanceService({ db, config });
+  const revisionService = new RevisionService({ db, questions, revisions: revisionRepo, audit, clock: config.clock });
   const feedbackService = new FeedbackService({ feedback: feedbackRepo, questions, audit, config });
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
@@ -178,7 +184,13 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return undefined;
   };
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/health', async (_request, reply) => {
+    const counts = (() => {
+      try { return { users: userRepo.count(), questions: questions.list().length, attempts: attempts.all().length }; } catch { return null; }
+    })();
+    if (!counts) return reply.code(500).send({ ok: false, error: 'db' });
+    return { ok: true, version: '0.9.0', time: config.clock.now().toISOString() };
+  });
 
   // ---------- Questions ----------
   app.post('/api/questions', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
@@ -217,8 +229,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
   app.patch('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const result = questionService.update(id, request.body as Record<string, unknown>, request.identity!.userId);
+    const patch = request.body as Record<string, unknown>;
+    const result = questionService.update(id, patch, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
+    const contentKeys = ['type', 'dimension', 'difficulty', 'prompt', 'options', 'answer', 'explanation', 'source', 'tags', 'mustKnow', 'items', 'rubric', 'timeLimitSec'];
+    if (contentKeys.some((k) => patch[k] !== undefined)) revisionService.recordSnapshot(result.value as never, request.identity!.userId);
     return { question: result.value };
   });
   app.delete('/api/questions/:id', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
@@ -632,6 +647,63 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       return { imported: r.value.imported, skipped: list.length - r.value.imported, total: list.length, errors: r.value.errors.length };
     }
     return seedQuestions(questionService, request.identity!.userId);
+  });
+
+  // ---------- v9: maintenance / revisions / recheck stats / feynman list ----------
+  app.post('/api/admin/maintenance/cleanup', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const body = (request.body ?? {}) as { retention_days?: number; audit_retention_days?: number; dry_run?: boolean };
+    const out = maintenanceService.cleanup({ retention_days: body.retention_days, audit_retention_days: body.audit_retention_days, dry_run: body.dry_run, actor: request.identity!.userId });
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return out.value;
+  });
+  app.get('/api/admin/maintenance/stats', { preHandler: requireRole(['admin']) }, async () => maintenanceService.stats());
+  app.post('/api/questions/:id/revise', { preHandler: requireRole(['admin']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { patch?: Record<string, unknown> };
+    const out = revisionService.revise(id, body.patch ?? {}, request.identity!.userId);
+    if (!out.ok) return reply.code(out.status).send({ error: out.error });
+    return reply.code(201).send(out.value);
+  });
+  app.get('/api/questions/:id/revisions', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!questions.get(id) && revisionRepo.byQuestion(id).length === 0) return reply.code(404).send({ error: '题目不存在' });
+    return { revisions: revisionService.list(id) };
+  });
+  app.get('/api/stats/recheck', { preHandler: requireRole(['admin']) }, async (request) => {
+    const q = request.query as { months?: string };
+    const months = Math.min(36, Math.max(1, Number(q.months ?? 6)));
+    const now = config.clock.now();
+    const k = config.limits.aggregateMinUsers;
+    const out: any[] = [];
+    for (let i = months - 1; i >= 0; i -= 1) {
+      const d = new Date(now.getTime());
+      d.setUTCMonth(d.getUTCMonth() - i);
+      const month = businessDate(d, config.timezone).slice(0, 7);
+      const rows = db.prepare('SELECT user_id, status FROM exam_draw WHERE local_month = ?').all(month) as { user_id: string; status: string }[];
+      const draws = rows.length;
+      const users = new Set(rows.map((r) => r.user_id)).size;
+      if (users < k && draws > 0) { out.push({ month, suppressed: true }); continue; }
+      const completed = rows.filter((r) => r.status === 'completed').length;
+      const failed = rows.filter((r) => r.status === 'failed').length;
+      const invalid = rows.filter((r) => r.status === 'invalid').length;
+      const pending = rows.filter((r) => r.status === 'pending').length;
+      out.push({ month, draws, completed, failed, invalid, pending, passRate: completed + failed === 0 ? null : Math.round((completed / (completed + failed)) * 10000) / 10000 });
+    }
+    return { months: out };
+  });
+  app.get('/api/feynman/submissions', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request, reply) => {
+    const q = request.query as { user_id?: string; limit?: string; offset?: string };
+    const userId = q.user_id ?? request.identity!.userId;
+    if (userId !== request.identity!.userId && request.identity!.role !== 'admin') return reply.code(403).send({ error: '权限不足' });
+    const limit = q.limit === undefined ? 50 : Number(q.limit);
+    const offset = q.offset === undefined ? 0 : Number(q.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) return reply.code(400).send({ error: 'limit/offset 非法' });
+    const all = feynmanRepo.byUser(userId);
+    const items = all.slice(offset, offset + limit).map((s) => ({
+      id: s.id, question_id: s.questionId, status: s.status, sampled: s.sampled, created_at: s.createdAt,
+      assist: (db.prepare('SELECT assist_json FROM feynman_submission WHERE id = ?').get(s.id) as { assist_json?: string } | undefined)?.assist_json ? JSON.parse((db.prepare('SELECT assist_json FROM feynman_submission WHERE id = ?').get(s.id) as { assist_json?: string }).assist_json!) : null,
+    }));
+    return { items, total: all.length };
   });
 
   // ---------- Stats ----------

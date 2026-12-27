@@ -5,6 +5,7 @@
       <nav v-if="identity">
         <a href="#/practice">每日一练</a>
         <a href="#/learn">学习页</a>
+        <a href="#/feynman">费曼复述</a>
         <a v-if="identity.role === 'admin'" href="#/admin">管理后台</a>
       </nav>
       <span class="who" v-if="identity">{{ identity.user_id }} · {{ identity.role }} <a href="#/login">切换</a></span>
@@ -28,10 +29,12 @@ import AdminFeedback from './pages/AdminFeedback.vue';
 import AdminStats from './pages/AdminStats.vue';
 import AdminAudit from './pages/AdminAudit.vue';
 import Login from './pages/Login.vue';
+import Feynman from './pages/Feynman.vue';
+import AdminMaintenance from './pages/AdminMaintenance.vue';
 
 const route = ref(parseHash(location.hash));
 const identity = ref<Identity | null>(getIdentity());
-const map: Record<string, any> = { practice: Practice, learn: Learn, recheck: Recheck, admin: AdminHome, 'admin-questions': AdminQuestions, 'admin-feedback': AdminFeedback, 'admin-stats': AdminStats, 'admin-audit': AdminAudit, login: Login };
+const map: Record<string, any> = { practice: Practice, learn: Learn, recheck: Recheck, admin: AdminHome, feynman: Feynman, 'admin-maintenance': AdminMaintenance, 'admin-questions': AdminQuestions, 'admin-feedback': AdminFeedback, 'admin-stats': AdminStats, 'admin-audit': AdminAudit, login: Login };
 const page = computed(() => map[route.value.name] ?? Practice);
 function onHash() { route.value = parseHash(location.hash); identity.value = getIdentity(); }
 function onNav(name: string) { scrollTo(0, 0); }

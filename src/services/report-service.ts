@@ -18,6 +18,7 @@ export interface ReportServiceDeps {
   sessions?: LearningSessionRepository;
   deleted: UserDeletedRepository;
   audit: AuditRepository;
+  recheckDraws?: { byLocalMonth(localMonth: string): { userId: string; status: string }[] };
   config: AppConfig;
 }
 
@@ -253,6 +254,15 @@ export class ReportService {
     })();
     const feynmanAll = this.collectFeynman();
     const feynman = { submissions: feynmanAll.submissions, approved: feynmanAll.approved };
+    const recheckRows = this.deps.recheckDraws?.byLocalMonth(m) ?? [];
+    const recheckUsers = new Set(recheckRows.map((r) => r.userId)).size;
+    const recheck = recheckUsers < this.deps.config.limits.aggregateMinUsers && recheckRows.length > 0
+      ? { suppressed: true }
+      : {
+          draws: recheckRows.length,
+          completed: recheckRows.filter((r) => r.status === 'completed').length,
+          failed: recheckRows.filter((r) => r.status === 'failed').length,
+        };
 
     const report = {
       month: m,
@@ -268,6 +278,7 @@ export class ReportService {
       hardest: hardestStats,
       forgettingCurve: curve,
       feynman,
+      recheck,
       attemptsPerActiveUser: apa.attemptsPerActiveUser,
       suppressed: apa.suppressed,
       learningMinutesPerWeek: lms,

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0] - 2026-12-27
+
+### Added
+- 运维清理：POST /api/admin/maintenance/cleanup [admin]（默认 dry_run=true；retention_days 7..3650 default 365；audit_retention_days 180..3650 default 180；删 idempotency/nonce/notification_log/learning_session/recheck_grades/recheck_task/audit_log（排除 maintenance.cleanup/audit.purged）+ audit.purged + maintenance.cleanup 审计；事务）；GET /api/admin/maintenance/stats
+- 题目版本化：question_revision 表；PATCH 内容写 revision；POST /api/questions/:id/revise [admin] 复制为 ${id}-v${n} draft（事务内查重）；GET /api/questions/:id/revisions
+- GET /api/stats/recheck [admin]?months=6：按月 draws/completed/failed/passRate（users<5 → suppressed）；report 加 recheck 摘要
+- GET /api/feynman/submissions [本人或 admin]（limit 1..100、offset、items 含 assist、total）
+- GET /api/health 返回 {ok, version, time}（不暴露 counts）
+- web：#/feynman 页面（提交列表+表单+assist 摘要）；#/admin/maintenance 页面（行数统计 + dry run 预览/执行）
 ## [0.8.0] - 2026-12-27
 
 ### Added
