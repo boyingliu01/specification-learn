@@ -17,3 +17,13 @@ describe('labels', () => {
     expect(drawStatusLabel('failed')).toBe('未通过');
   });
 });
+
+describe('v9 routes', () => {
+  it('parses feynman and admin-maintenance routes', async () => {
+    const { parseHash, routeToPage } = await import('./router.js');
+    expect(parseHash('#/feynman').name).toBe('feynman');
+    expect(parseHash('#/admin/maintenance').name).toBe('admin-maintenance');
+    expect(routeToPage({ name: 'feynman', params: {} })).toBe('Feynman');
+    expect(routeToPage({ name: 'admin-maintenance', params: {} })).toBe('AdminMaintenance');
+  });
+});

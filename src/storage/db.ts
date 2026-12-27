@@ -218,6 +218,15 @@ export function migrate(db: Db): void {
       finished_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_assist_jobs_status ON assist_jobs(status);
+    CREATE TABLE IF NOT EXISTS question_revision (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_revision_question ON question_revision(question_id);
     CREATE TABLE IF NOT EXISTS recheck_grades (
       task_id INTEGER NOT NULL,
       user_id TEXT NOT NULL,
