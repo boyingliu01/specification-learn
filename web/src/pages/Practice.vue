@@ -1,0 +1,58 @@
+<template>
+  <div>
+    <div v-if="loading" class="card">加载中…</div>
+    <div v-else-if="error" class="card err">{{ error }}</div>
+    <div v-else-if="!question" class="card">今天没有题目了，去学习页看看吧。</div>
+    <div v-else class="card">
+      <div class="meta">{{ question.dimension }} · {{ question.type }} <span v-if="question.must_know" class="tag">必考</span></div>
+      <h3>{{ question.prompt }}</h3>
+      <div v-if="question.options" class="options">
+        <label v-for="opt in question.options" :key="opt">
+          <input type="radio" :value="opt" v-model="answer" /> {{ opt }}
+        </label>
+      </div>
+      <div v-else-if="question.items">
+        <p v-for="(it, i) in question.items" :key="i">{{ it }}</p>
+      </div>
+      <button :disabled="!answer || submitting" @click="submit">提交</button>
+      <button class="secondary" @click="load">换一题</button>
+      <div v-if="result" :class="result.correct ? 'ok' : 'err'">
+        <p>{{ result.correct ? '答对了！' : '答错了' }}（正确答案：{{ result.answer }}）</p>
+        <p>{{ result.explanation }}</p>
+        <p class="meta">出处：{{ result.source }}</p>
+        <p class="meta">下次复习：{{ result.memory?.due_at?.slice(0, 10) }}（间隔 {{ result.memory?.interval_days }} 天）</p>
+        <div v-if="result.similar?.length"><h4>相似题</h4><ul><li v-for="s in result.similar" :key="s.id">{{ s.prompt }}</li></ul></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { api, newIdempotencyKey } from '../api.js';
+
+const loading = ref(false);
+const error = ref('');
+const question = ref<any>(null);
+const answer = ref('');
+const submitting = ref(false);
+const result = ref<any>(null);
+
+async function load() {
+  loading.value = true; error.value = ''; result.value = null; answer.value = '';
+  try {
+    const r = await api.get<any>('/api/practice/today?limit=1');
+    question.value = r.questions?.[0] ?? null;
+  } catch (e: any) { error.value = e.message; }
+  loading.value = false;
+}
+async function submit() {
+  if (!question.value || !answer.value) return;
+  submitting.value = true;
+  try {
+    result.value = await api.post<any>('/api/practice/attempts', { question_id: question.value.id, answer: answer.value }, { 'idempotency-key': newIdempotencyKey() });
+  } catch (e: any) { error.value = e.message; }
+  submitting.value = false;
+}
+onMounted(load);
+</script>

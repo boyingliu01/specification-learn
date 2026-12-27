@@ -1,7 +1,7 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.worktrees/**', '.xp-gate/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.worktrees/**', '.xp-gate/**', 'web/dist/**', 'web/node_modules/**'] },
   ...tseslint.configs.recommended,
   {
     rules: {

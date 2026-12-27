@@ -29,6 +29,7 @@ import { verifyGatewaySignature, type Identity, type Role } from './auth/auth.js
 import { checkIdempotency, completeIdempotency, hashBody } from './http/idempotency.js';
 import { hmacUser } from './crypto.js';
 import { auditRange } from './http/link.js';
+import { registerStatic } from './http/static.js';
 
 export interface AppDeps {
   config?: Partial<AppConfig>;
@@ -111,7 +112,15 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const raw = request.raw;
     const target = canonicalTarget(raw.url ?? request.url);
     const method = request.method;
-    if (PUBLIC_ROUTES.has(`${method} ${target.split('?')[0]}`)) return;
+    const pathOnly = target.split('?')[0] ?? '';
+    if (PUBLIC_ROUTES.has(`${method} ${pathOnly}`)) return;
+    // v7 static hosting: GET / and GET /assets/* are public (the SPA shell and its assets);
+    // non-GET on those paths is 405 before the gateway signature check (static surface only).
+    if (pathOnly === '/' || pathOnly.startsWith('/assets/')) {
+      if (method !== 'GET' && method !== 'HEAD') return reply.code(405).send({ error: 'method_not_allowed' });
+      request.identity = { userId: 'anonymous', role: 'learner' };
+      return;
+    }
     if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
     const now = config.clock.now();
     const sigHeader = request.headers['x-gateway-sig'];
@@ -780,6 +789,22 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const { user_id } = request.params as { user_id: string };
     return feynmanService.stats(user_id);
   });
+
+  app.get('/api/admin/dashboard', { preHandler: requireRole(['admin']) }, async () => {
+    const latestRun = schedulerRuns.list(1)[0];
+    return {
+      users: userRepo.count(),
+      questions: questions.list().length,
+      attempts: attempts.all().length,
+      open_feedback: feedbackRepo.queue('open', 1).length,
+      pending_feynman: feynmanRepo.reviewQueue(1000).length,
+      last_scheduler: latestRun ? { task: latestRun.task, status: latestRun.status, local_date: latestRun.localDate, finished_at: latestRun.finishedAt } : null,
+      recent_audit: audit.count(),
+      must_know: statsService.mustKnow(),
+    };
+  });
+
+  registerStatic(app, { staticDir: config.staticDir ?? './web/dist', root: process.cwd() });
 
   app.setErrorHandler(async (error: FastifyError, _request, reply) => {
     const status = error.statusCode ?? 500;

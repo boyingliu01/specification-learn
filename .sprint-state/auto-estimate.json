@@ -1,0 +1,1 @@
+{"change_type":"新增功能（v7 增量：前端）","metrics":{"ref_count":0,"cross_module_count":3,"circular_dep":false,"public_api_count":2,"test_file_count":16},"estimated_level":"标准","recommended_flow":"完整 Sprint Flow (6 phases), 3 专家 Delphi ≥90%","risk_warnings":["新增 web/ 前端工程（Vue3+Vite，docs/01 §4.2 建议）","需要构建产物与静态托管"],"user_decision":"accepted"}

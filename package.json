@@ -16,7 +16,9 @@
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
     "lint": "eslint .",
-    "verify": "npm run typecheck && npm run lint && npm run test"
+    "verify": "npm run typecheck && npm run lint && npm run test",
+    "build:web": "cd web && node node_modules/vite/bin/vite.js build",
+    "test:web": "cd web && node node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",

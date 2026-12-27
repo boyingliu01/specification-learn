@@ -1,0 +1,59 @@
+specification:
+  title: 规范学习助手 v7 — 前端管理后台 + 学习闭环体验
+  requirements:
+    - id: REQ-701
+      description: web/ 前端工程（Vue 3 + Vite + TS，无 UI 库/无 vue-router/pinia，手写 hash 路由）：#/login（仅 DEV）、#/practice（今日一练答题）、#/learn（个人学习页）、#/recheck/:id（抽考）、#/admin、#/admin/questions、#/admin/feedback、#/admin/stats、#/admin/audit。
+      priority: critical
+    - id: REQ-702
+      description: web/src/api.ts：fetch 封装（X-User-Id/X-Role 头、ApiError{status,message}、401/403 清 sl_identity 跳 #/login）；答题带 Idempotency-Key（crypto.randomUUID）；CSV 导出 fetch blob；身份单一存储 sessionStorage（getIdentity/setIdentity/clearIdentity）。
+      priority: high
+    - id: REQ-703
+      description: 后端静态托管：config.staticDir（默认 web/dist，存在才启用）；GET / → index.html；GET /assets/* 静态文件（PUBLIC）；路径 resolve + startsWith(staticDir+sep) + realpath 防 symlink；拒绝 ..、编码穿越、dotfiles、目录（404）；仅 GET/HEAD 否则 405（仅静态路径）；响应头 nosniff + HTML CSP + index no-cache。
+      priority: critical
+    - id: REQ-704
+      description: 后端 GET /api/admin/dashboard [admin]：聚合 users/questions/attempts/open_feedback/pending_feynman/last_scheduler/recent_audit。
+      priority: medium
+    - id: REQ-705
+      description: server.ts 生产 fail-fast：NODE_ENV=production 且缺 GATEWAY_SECRET → 抛错退出；非生产回环开发模式警告。
+      priority: critical
+    - id: REQ-706
+      description: web 逻辑测试（api/format/transform ≥10）与后端静态托管/dashboard 测试（200/403/401/穿越 404/405）。
+      priority: high
+  acceptance_criteria:
+    - id: AC-701
+      requirement: REQ-701
+      criteria: npm run build:web 成功生成 web/dist/index.html 与 assets；页面模块可 import；路由表 9 条（含 login 仅 DEV）。
+      test_type: unit
+    - id: AC-702
+      requirement: REQ-702
+      criteria: api.ts 401/403 抛 ApiError 并清 sl_identity；答题带 Idempotency-Key；getIdentity/setIdentity 用 sessionStorage 单键。
+      test_type: unit
+    - id: AC-703
+      requirement: REQ-703
+      criteria: 注入临时 staticDir：GET / 200 text/html + CSP + no-cache；GET /assets/app.js 200；GET /assets/../xx、%2e%2e/xx、.env、目录 → 404；POST / → 405；GET /api/health 200；staticDir 缺 → GET / 404。
+      test_type: integration
+    - id: AC-704
+      requirement: REQ-704
+      criteria: /api/admin/dashboard 200 字段齐全；learner 403；未认证 401。
+      test_type: integration
+    - id: AC-705
+      requirement: REQ-705
+      criteria: NODE_ENV=production 且无 GATEWAY_SECRET 时 server 启动抛错；有 secret 时正常。
+      test_type: unit
+    - id: AC-706
+      requirement: REQ-706
+      criteria: web 测试 ≥10；后端新增 ≥4；总测试 132+ 新增 ≥12 全部通过；tsc/eslint/build 通过。
+      test_type: unit+integration
+  design_decisions:
+    - id: DD-701
+      decision: SPA 不做登录/令牌签发，依赖网关剥离并注入身份头（生产必须 GATEWAY_SECRET，fail-fast）
+      rationale: 信任模型与 v1-v6 一致，客户端自报不可信
+      alternatives_considered: SPA 自签令牌（否决）
+    - id: DD-702
+      decision: 静态托管 PUBLIC 仅 GET / 与 /assets/*；路径规范化+realpath；拒绝穿越；nosniff + CSP
+      rationale: 防任意文件读取
+      alternatives_considered: @fastify/static 默认配置直接暴露（否决，未加固）
+    - id: DD-703
+      decision: hash 路由 + 无 vue-router/pinia/UI 库；CSS 条形图
+      rationale: 依赖最小、构建快、易测
+      alternatives_considered: vue-router+pinia+element-plus（否决，依赖重）

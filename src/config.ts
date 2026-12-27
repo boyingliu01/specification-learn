@@ -23,6 +23,8 @@ export interface AppConfig {
   llmFetch?: typeof fetch;
   /** 钉钉 OAuth mock callback（默认关闭） */
   dingtalkOauthEnabled?: boolean;
+  /** Static web dir (proxy: web/dist). Served only when the directory exists. */
+  staticDir?: string;
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -129,6 +131,7 @@ export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     llmEndpoint: process.env.LLM_ENDPOINT,
     llmFetch: undefined,
     dingtalkOauthEnabled: process.env.DINGTALK_OAUTH_ENABLED === '1',
+    staticDir: process.env.WEB_DIR ?? './web/dist',
     limits: DEFAULT_LIMITS,
     ...overrides,
   };
