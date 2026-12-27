@@ -3,7 +3,7 @@
   "evidence_schema_version": 2,
   "id": "sprint-20261227-71",
   "task_description": "规范学习助手 v7：前端管理后台（题库审核/反馈队列/统计图表/报告导出）+ 学习闭环体验（答题页/学习页/抽考页）",
-  "phase": 3,
+  "phase": 4,
   "status": "in_progress",
   "started_at": "2026-12-27T14:30:53.198Z",
   "phase_history": [
@@ -28,6 +28,12 @@
       "phase_name": "BUILD",
       "status": "in_progress",
       "started_at": "2026-12-27T14:41:24.893Z"
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "in_progress",
+      "started_at": "2026-12-27T14:48:52.144Z"
     }
   ],
   "isolation": {

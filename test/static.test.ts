@@ -83,3 +83,16 @@ describe('static hosting (v7)', () => {
     expect(anon.statusCode).toBe(401);
   });
 });
+
+describe('v7 fail-closed without gateway secret', () => {
+  it('non-public route without GATEWAY_SECRET → 401 even with admin header', async () => {
+    const clock = fixedClock('2026-12-27T22:30:00.000Z');
+    const { app, db } = buildApp({ config: { clock, dbPath: ':memory:', auditSalt: 'a', tombstoneSalt: 't', timezone: 'Asia/Shanghai', random: () => 0, bootstrapUsers: { admin: 'admin' } } });
+    const r = await app.inject({ method: 'GET', url: '/api/admin/dashboard', headers: { 'x-user-id': 'admin', 'x-role': 'admin' } });
+    expect(r.statusCode).toBe(401);
+    // public health still ok
+    const h = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(h.statusCode).toBe(200);
+    await app.close(); db.close();
+  });
+});

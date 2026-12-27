@@ -128,6 +128,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const uid = request.headers['x-user-id'];
     const role = request.headers['x-role'];
     const body = request.rawBody ?? '';
+    // v7 fail-closed: without a gateway secret, every non-public route requires a signature
+    // that cannot be produced — deny with 401 instead of trusting client-asserted headers.
+    if (!config.gatewaySecret) {
+      return reply.code(401).send({ error: '未配置网关签名密钥（GATEWAY_SECRET），无法认证' });
+    }
     if (config.gatewaySecret) {
       const check = verifyGatewaySignature({
         header: sig, method, target,
