@@ -42,8 +42,9 @@ describe('v10 lineage and revisions', () => {
     expect(revEditor.statusCode).toBe(403);
     const revAdmin = await inject(ctx, { method: 'POST', url: '/api/questions/lin-1-v2/review', user: 'admin', role: 'admin' });
     expect(revAdmin.statusCode).toBe(409);
+    // the root (not a revision-backed member) can still be retired via the old path
     const rootOld = await inject(ctx, { method: 'POST', url: '/api/questions/lin-1/retire', user: 'admin', role: 'admin' });
-    expect(rootOld.statusCode).toBe(409);
+    expect(rootOld.statusCode).toBe(200);
   });
 
   it('publish-revision retires old root and publishes new; non-revision 409; learner 403', async () => {
@@ -89,7 +90,12 @@ describe('v10 scheduler cleanup + difficulty', () => {
     // scheduler run was recorded success → same-day rerun skipped? dry run also marked success; test second real run skipped
     const real = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'cleanup' } });
     expect(real.statusCode).toBe(200);
-    expect(real.json().skipped).toBe(true);
+    expect(real.json().skipped).toBe(false);
+    expect(real.json().deleted.notification_log).toBe(1);
+    expect((ctx.db.prepare('SELECT COUNT(*) AS c FROM notification_log').get() as any).c).toBe(0);
+    // second real run same day → lease already done → skipped
+    const second = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'cleanup' } });
+    expect(second.json().skipped).toBe(true);
     expect((await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'u1', role: 'learner', body: { task: 'cleanup' } })).statusCode).toBe(403);
   });
   it('difficulty: levels with percent; empty → []', async () => {
@@ -109,5 +115,24 @@ describe('v10 scheduler cleanup + difficulty', () => {
     const { parseBoundedDays } = await import('../src/config.js');
     expect(() => parseBoundedDays('X', '89', 365, 90, 3650)).toThrow();
     expect(parseBoundedDays('X', undefined, 365, 90, 3650)).toBe(365);
+  });
+});
+
+describe('v10 walkthrough fixes', () => {
+  it('publishRevision on missing question → 404 (not 409)', async () => {
+    const ctx = setupTestApp('2026-12-28T07:00:00.000Z');
+    const r = await inject(ctx, { method: 'POST', url: '/api/questions/nope/publish-revision', user: 'admin', role: 'admin' });
+    expect(r.statusCode).toBe(404);
+    await ctx.close();
+  });
+  it('publishRevision audits each retired member', async () => {
+    const ctx = setupTestApp('2026-12-28T07:00:00.000Z');
+    await seedPublished(ctx, { id: 'aud-1' });
+    await inject(ctx, { method: 'POST', url: '/api/questions/aud-1/revise', user: 'admin', role: 'admin', body: { patch: {} } });
+    const pr = await inject(ctx, { method: 'POST', url: '/api/questions/aud-1-v2/publish-revision', user: 'admin', role: 'admin' });
+    expect(pr.statusCode).toBe(200);
+    const audit = await inject(ctx, { method: 'GET', url: '/api/admin/audit?action=question.retire', user: 'admin', role: 'admin' });
+    expect(audit.json().entries.length).toBe(1);
+    await ctx.close();
   });
 });

@@ -248,5 +248,7 @@ export function migrate(db: Db): void {
     const rcols = db.prepare('PRAGMA table_info(question_revision)').all() as { name: string }[];
     if (!rcols.some((c) => c.name === 'root_id')) db.exec('ALTER TABLE question_revision ADD COLUMN root_id TEXT');
     if (!rcols.some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE question_revision ADD COLUMN parent_id TEXT');
+    db.exec("UPDATE question_revision SET root_id = COALESCE(substr(question_id, 1, instr(question_id, '-v') - 1), question_id) WHERE root_id IS NULL");
+    db.exec("UPDATE question_revision SET parent_id = root_id WHERE parent_id IS NULL");
   } catch { /* ignore */ }
 }

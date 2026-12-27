@@ -874,6 +874,14 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     if (task === 'cleanup') {
       const now = config.clock.now();
       const localDate = businessDate(now, config.timezone);
+      if ((body.dry_run as boolean | undefined) === true) {
+        const out = maintenanceService.cleanup({
+          retention_days: config.maintenanceRetentionDays, audit_retention_days: config.auditRetentionDays,
+          dry_run: true, actor: request.identity!.userId,
+        });
+        if (!out.ok) return reply.code(out.status).send({ error: out.error });
+        return { task: 'cleanup', dry_run: true, deleted: out.value.deleted, skipped: false };
+      }
       const lease = new Date(now.getTime() + config.scheduler.leaseSeconds * 1000).toISOString();
       const claimed = schedulerRuns.claim('cleanup', localDate, now.toISOString(), lease);
       if (!claimed) return { task: 'cleanup', skipped: true, reason: schedulerRuns.get('cleanup', localDate)?.status === 'success' ? 'done' : 'in_flight' };
@@ -884,7 +892,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
         });
         if (!out.ok) { schedulerRuns.finish('cleanup', localDate, 'failed', out, config.clock.now().toISOString()); return reply.code(out.status).send({ error: out.error }); }
         schedulerRuns.finish('cleanup', localDate, 'success', out.value, config.clock.now().toISOString());
-        return { task: 'cleanup', dry_run: out.value.dry_run, deleted: out.value.deleted };
+        return { task: 'cleanup', dry_run: out.value.dry_run, deleted: out.value.deleted, skipped: false };
       } catch (e) {
         schedulerRuns.finish('cleanup', localDate, 'failed', { error: (e as Error).message }, config.clock.now().toISOString());
         throw e;

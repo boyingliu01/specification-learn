@@ -1012,11 +1012,10 @@ export class QuestionRevisionRepository {
   }
 
   /** True when the question is a revision-backed version or the root of another revision (not just its own snapshot rows). */
+  /** True when the question is a revision-backed member (a -vN version). */
   hasForQuestion(questionId: string): boolean {
-    const r1 = this.db.prepare('SELECT 1 AS x FROM question_revision WHERE question_id = ? AND root_id IS NOT NULL AND root_id != question_id LIMIT 1').get(questionId);
-    if (r1) return true;
-    const r2 = this.db.prepare('SELECT 1 AS x FROM question_revision WHERE root_id = ? AND question_id != ? LIMIT 1').get(questionId, questionId);
-    return !!r2;
+    const r1 = this.db.prepare('SELECT 1 AS x FROM question_revision WHERE question_id = ? AND (root_id IS NULL OR root_id != question_id) LIMIT 1').get(questionId);
+    return !!r1;
   }
 
   /** Root for a question: revision row's root_id, else its own id (root by default). */

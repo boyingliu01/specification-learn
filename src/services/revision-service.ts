@@ -45,25 +45,27 @@ export class RevisionService {
   /** Publish a revision-backed new version and retire the other published versions of the same root. */
   publishRevision(questionId: string, actor: string): { ok: true; value: { published: string; retired: string[] } } | { ok: false; status: number; error: string } {
     const { db, questions, revisions, audit, clock } = this.deps;
-    const revs = revisions.byQuestion(questionId);
-    if (revs.length === 0) return { ok: false, status: 409, error: 'not_a_revision' };
-    const root = revs[0]!.rootId;
-    if (!root) return { ok: false, status: 409, error: 'not_a_revision' };
-    const q = questions.get(questionId);
-    if (!q) return { ok: false, status: 404, error: '题目不存在' };
-    if (q.status !== 'draft' && q.status !== 'review') return { ok: false, status: 409, error: '仅 draft/review 版本可发布' };
+    const q0 = questions.get(questionId);
+    if (!q0) return { ok: false, status: 404, error: '题目不存在' };
     const now = clock.now().toISOString();
     return db.transaction(() => {
+      const revs = revisions.byQuestion(questionId);
+      const newRevs = revs.filter((r) => r.rootId && r.rootId !== questionId);
+      if (newRevs.length === 0) return { ok: false as const, status: 409, error: 'not_a_revision' };
+      const root = newRevs[0]!.rootId!;
+      const q = questions.get(questionId);
+      if (!q) return { ok: false as const, status: 404, error: '题目不存在' };
+      if (q.status !== 'draft' && q.status !== 'review') return { ok: false as const, status: 409, error: '仅 draft/review 版本可发布' };
       const retired: string[] = [];
-      const members = new Map<string, string>();
-      for (const r of revisions.byRoot(root)) members.set(r.questionId, r.parentId ?? root);
-      members.set(root, root);
-      for (const [id] of members) {
+      const memberIds = new Set<string>([root]);
+      for (const r of revisions.byRoot(root)) memberIds.add(r.questionId);
+      for (const id of memberIds) {
         if (id === questionId) continue;
         const other = questions.get(id);
         if (other && other.status === 'published') {
           questions.setStatus(id, 'retired', actor, now);
           retired.push(id);
+          audit.append(actor, 'question.retire', id, { root_id: root, reason: 'superseded_by', by: questionId }, now);
         }
       }
       questions.setStatus(questionId, 'published', actor, now);
