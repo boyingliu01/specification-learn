@@ -11,3 +11,4 @@ coverage/
 
 web/dist/
 web/node_modules/
+.sprint-state/
