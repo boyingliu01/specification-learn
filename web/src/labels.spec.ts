@@ -12,6 +12,12 @@ describe('labels', () => {
     expect(typeLabel('scenario')).toBe('情景');
     expect(typeLabel('unknown')).toBe('unknown');
   });
+  it('maps difficulty labels', async () => {
+    const { difficultyLabel } = await import('./labels.js');
+    expect(difficultyLabel(1)).toBe('简单');
+    expect(difficultyLabel(3)).toBe('困难');
+    expect(difficultyLabel(9)).toBe('难度9');
+  });
   it('maps draw status', () => {
     expect(drawStatusLabel('completed')).toBe('已通过');
     expect(drawStatusLabel('failed')).toBe('未通过');

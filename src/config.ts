@@ -25,6 +25,8 @@ export interface AppConfig {
   dingtalkOauthEnabled?: boolean;
   /** Static web dir (proxy: web/dist). Served only when the directory exists. */
   staticDir?: string;
+  maintenanceRetentionDays: number;
+  auditRetentionDays: number;
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -83,6 +85,15 @@ export function businessWeek(date: Date, timezone: string): string {
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
+export function parseBoundedDays(name: string, raw: string | undefined, def: number, min: number, max: number): number {
+  if (raw === undefined || raw === '') return def;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`${name} must be an integer in ${min}..${max}; got "${raw}"`);
+  }
+  return n;
+}
+
 export function parseBootstrapUsers(raw: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!raw) return out;
@@ -132,6 +143,8 @@ export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     llmFetch: undefined,
     dingtalkOauthEnabled: process.env.DINGTALK_OAUTH_ENABLED === '1',
     staticDir: process.env.WEB_DIR ?? './web/dist',
+    maintenanceRetentionDays: parseBoundedDays('MAINTENANCE_RETENTION_DAYS', process.env.MAINTENANCE_RETENTION_DAYS, 365, 90, 3650),
+    auditRetentionDays: parseBoundedDays('AUDIT_RETENTION_DAYS', process.env.AUDIT_RETENTION_DAYS, 180, 180, 3650),
     limits: DEFAULT_LIMITS,
     ...overrides,
   };
