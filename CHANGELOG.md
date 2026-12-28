@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.1] - 2026-12-29
+
+### Fixed
+- CCN 门禁恢复：以官方 `ccn-report.cjs` 重新生成 `.ccn-baseline.json`（修复旧基线的 key 格式），并 vendored `scripts/ccn-report*.cjs` / `ccn-*.cjs` / `cognitive-baseline.cjs` 作为复杂度验证器（pre-commit Gate 3 需要）
+- 将两个匿名路由回调（recheck/schedule、scheduler/status）命名，避免验证器对匿名一行函数误归属 CCN
+- eslint 忽略 vendored 的 ccn 工具脚本
+
+### Added
+- `.github/workflows/ci.yml`：后端（typecheck/lint/coverage/build）+ 前端（typecheck/test/build）CI
+- `npm run verify` 扩展为 typecheck + typecheck:web + lint + coverage + test:web + build + build:web
+- 后端覆盖率阈值（statements/lines 85%、branches 70%、functions 80%，范围 `src/**`）
+- `web/src/env.d.ts`（vite/client + `.vue` 模块声明）与 `web` typecheck 脚本
+- README 全面重写（功能/目录/脚本/环境变量/文档/门禁）
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

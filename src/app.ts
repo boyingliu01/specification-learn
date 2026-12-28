@@ -875,7 +875,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     audit.append(request.identity!.userId, 'recheck.schedule', String(id), { months, ratio, eligible: eligible.length, picked: picked.length }, now.toISOString());
     return reply.code(201).send({ id, run_at: runAt, window_days: windowDays, ratio, eligible: eligible.length, picked });
   });
-  app.get('/api/recheck/schedule', { preHandler: requireRole(['admin']) }, async () => ({ schedules: schedules.list() }));
+  app.get('/api/recheck/schedule', { preHandler: requireRole(['admin']) }, async function recheckSchedules() { return { schedules: schedules.list() }; });
 
   // ---------- Notifications ----------
   app.post('/api/notifications/send', { preHandler: requireRole(['admin']) }, async (request, reply) => {
@@ -912,7 +912,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   // ---------- Scheduler ----------
-  app.get('/api/scheduler/status', { preHandler: requireRole(['admin']) }, async () => scheduler.status());
+  app.get('/api/scheduler/status', { preHandler: requireRole(['admin']) }, async function schedulerStatus() { return scheduler.status(); });
   app.post('/api/scheduler/run', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const body = (request.body ?? {}) as { task?: string; dry_run?: boolean };
     const task = body.task ?? 'all';

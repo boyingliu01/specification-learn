@@ -1,6 +1,6 @@
 {
   "name": "specification-learn",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "规范学习助手（Specification Learn）learn-service",
   "type": "module",
@@ -16,9 +16,10 @@
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
     "lint": "eslint .",
-    "verify": "npm run typecheck && npm run lint && npm run test",
+    "verify": "npm run typecheck && npm run typecheck:web && npm run lint && npm run coverage && npm run test:web && npm run build && npm run build:web",
     "build:web": "cd web && node node_modules/vite/bin/vite.js build",
-    "test:web": "cd web && node node_modules/vitest/vitest.mjs run"
+    "test:web": "cd web && node node_modules/vitest/vitest.mjs run",
+    "typecheck:web": "cd web && node node_modules/typescript/bin/tsc --noEmit"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
