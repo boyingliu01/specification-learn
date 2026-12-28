@@ -140,29 +140,30 @@ export function validateQuestionInput(raw: unknown): { ok: true; value: Omit<Que
   const qtype = o.type as QuestionType;
   const typeError = checkTypeSpecificFields(o, qtype);
   if (typeError) return { ok: false, error: typeError };
+  return { ok: true, value: buildQuestionValue(o, qtype) };
+}
+
+function buildQuestionValue(o: Record<string, unknown>, qtype: QuestionType): Omit<Question, 'createdAt' | 'updatedAt'> {
   const tags = (o.tags === undefined ? [] : o.tags) as string[];
   const options = (o.options === undefined ? null : o.options) as string[] | null;
   return {
-    ok: true,
-    value: {
-      id: String(o.id),
-      type: qtype,
-      dimension: String(o.dimension),
-      difficulty: Number(o.difficulty),
-      prompt: String(o.prompt),
-      options,
-      answer: Array.isArray(o.answer) ? o.answer.map(String) : String(o.answer),
-      explanation: String(o.explanation),
-      source: String(o.source),
-      tags,
-      mustKnow: o.must_know === true,
-      items: (o.items as string[] | undefined) ?? null,
-      rubric: (o.rubric as string[] | undefined) ?? null,
-      timeLimitSec: o.time_limit_sec === undefined ? null : Number(o.time_limit_sec),
-      status: 'draft',
-      version: 1,
-      reviewedBy: null,
-    },
+    id: String(o.id),
+    type: qtype,
+    dimension: String(o.dimension),
+    difficulty: Number(o.difficulty),
+    prompt: String(o.prompt),
+    options,
+    answer: Array.isArray(o.answer) ? o.answer.map(String) : String(o.answer),
+    explanation: String(o.explanation),
+    source: String(o.source),
+    tags,
+    mustKnow: o.must_know === true,
+    items: (o.items as string[] | undefined) ?? null,
+    rubric: (o.rubric as string[] | undefined) ?? null,
+    timeLimitSec: o.time_limit_sec === undefined ? null : Number(o.time_limit_sec),
+    status: 'draft',
+    version: 1,
+    reviewedBy: null,
   };
 }
 
