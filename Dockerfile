@@ -1,6 +1,5 @@
-FROM node:24-bookworm-slim AS backend
+FROM node:24-bookworm AS backend
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json tsconfig.build.json ./
