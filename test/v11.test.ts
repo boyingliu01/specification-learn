@@ -87,6 +87,8 @@ describe('v11 report subscription + weekly', () => {
     expect([403, 404]).toContain(crossGet.statusCode);
     const admin = await inject(ctx, { method: 'PUT', url: '/api/users/u2/report-subscription', user: 'admin', role: 'admin', body: { frequency: 'monthly' } });
     expect(admin.statusCode).toBe(200);
+    // changing frequency alone must not implicitly enable subscription
+    expect(admin.json().enabled).toBe(false);
     expect((await inject(ctx, { method: 'PUT', url: '/api/users/u1/report-subscription', user: 'u1', role: 'learner', body: { frequency: 'daily' } })).statusCode).toBe(400);
     expect((await inject(ctx, { method: 'PUT', url: '/api/users/u1/report-subscription', user: 'u1', role: 'learner', body: { enabled: 'yes' } })).statusCode).toBe(400);
   });
@@ -127,5 +129,38 @@ describe('v11 report subscription + weekly', () => {
     // push disabled u3 no sent
     expect((ctx.db.prepare("SELECT COUNT(*) AS c FROM notification_log WHERE user_id='u3' AND kind='weekly' AND status='sent'").get() as any).c).toBe(0);
     expect((await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'u1', role: 'learner', body: { task: 'weekly' } })).statusCode).toBe(403);
+  });
+});
+
+describe('v11 walkthrough fixes', () => {
+  it('fresh only contains published non-feynman; draft excluded', async () => {
+    const ctx = setupTestApp('2026-12-28T07:00:00.000Z');
+    await seedPublished(ctx, { id: 'pub-1' });
+    await inject(ctx, { method: 'POST', url: '/api/questions', user: 'admin', role: 'admin', body: { id: 'draft-1', type: 'single', dimension: 'd', difficulty: 1, prompt: 'p', options: ['A', 'B'], answer: 'A', explanation: 'e', source: 's' } });
+    const r = await inject(ctx, { method: 'GET', url: '/api/practice/recommend', user: 'u1', role: 'learner' });
+    const ids = r.json().items.map((x: any) => x.id);
+    expect(ids).toContain('pub-1');
+    expect(ids).not.toContain('draft-1');
+    await ctx.close();
+  });
+  it('weekly window uses local timezone boundaries (UTC+8): 2026-12-20T16:00Z belongs to 12-21 local week', async () => {
+    const ctx = setupTestApp('2026-12-28T07:00:00.000Z');
+    await seedPublished(ctx, { id: 'tz-1' });
+    await inject(ctx, { method: 'PUT', url: '/api/users/u1/report-subscription', user: 'u1', role: 'learner', body: { enabled: true, frequency: 'weekly' } });
+    // 2026-12-20T17:00Z = 2026-12-21 01:00 +08 → inside [weekStart 2026-12-21 local, 2026-12-28 local)
+    ctx.db.prepare("INSERT INTO attempt (user_id, question_id, correct, answer, latency_ms, source, created_at) VALUES ('u1','tz-1',1,'A',0,'practice','2026-12-20T17:00:00.000Z')").run();
+    // 2026-12-20T15:00Z = 2026-12-20 23:00 +08 → previous week, excluded
+    ctx.db.prepare("INSERT INTO attempt (user_id, question_id, correct, answer, latency_ms, source, created_at) VALUES ('u1','tz-1',1,'A',0,'practice','2026-12-20T15:00:00.000Z')").run();
+    const r = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'admin', role: 'admin', body: { task: 'weekly' } });
+    expect(r.json().result.sent).toBe(1);
+    const row = ctx.db.prepare("SELECT payload_json FROM notification_log WHERE kind='weekly' AND status='sent'").get() as any;
+    expect(row.payload_json).toContain('上周答题 1 题');
+    await ctx.close();
+  });
+  it('non-admin run all → 403 (weekly via all not reachable)', async () => {
+    const ctx = setupTestApp('2026-12-28T07:00:00.000Z');
+    const r = await inject(ctx, { method: 'POST', url: '/api/scheduler/run', user: 'u1', role: 'learner', body: { task: 'all' } });
+    expect(r.statusCode).toBe(403);
+    await ctx.close();
   });
 });

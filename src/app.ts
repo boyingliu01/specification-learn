@@ -386,7 +386,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     const now = config.clock.now().toISOString();
     const cur = subscriptionRepo.get(user_id);
     const frequency = (body.frequency ?? cur?.frequency ?? 'weekly') as 'weekly' | 'monthly';
-    const enabled = body.enabled ?? cur?.enabled ?? true;
+    const enabled = body.enabled ?? cur?.enabled ?? false;
     subscriptionRepo.upsert({ userId: user_id, frequency, enabled, createdAt: cur?.createdAt ?? now, updatedAt: now });
     audit.append(request.identity!.userId, 'user.report_subscription', user_id, { frequency, enabled }, now);
     return { user_id, frequency, enabled, subscribed: true, delivery: 'pending' };

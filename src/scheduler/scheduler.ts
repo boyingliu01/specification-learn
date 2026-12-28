@@ -178,8 +178,8 @@ export class Scheduler {
     return this.withLease('weekly', async () => {
       let sent = 0; let skippedUsers = 0; let failed = 0;
       if (!subscriptions) return { task: 'weekly', sent, skippedUsers, failed };
-      const startIso = `${weekStart}T00:00:00.000Z`;
-      const endIso = `${weekEnd}T00:00:00.000Z`;
+      const startIso = localDayStartUtc(weekStart, config.timezone);
+      const endIso = localDayStartUtc(weekEnd, config.timezone);
       for (const sub of subscriptions.all()) {
         if (!sub.enabled || sub.frequency !== 'weekly') { skippedUsers += 1; continue; }
         const userId = sub.userId;
@@ -234,4 +234,16 @@ function addDays(date: string, delta: number): string {
   const d = new Date(`${date}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + delta);
   return d.toISOString().slice(0, 10);
+}
+
+/** UTC instant of 00:00 in the given IANA timezone for a YYYY-MM-DD date. */
+function localDayStartUtc(date: string, timezone: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const midnightUtc = Date.UTC(y!, m! - 1, d!, 0, 0, 0);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(midnightUtc));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+  // offset = localWallClock - utcInstant → the local midnight instant is midnightUtc - offset
+  const offset = asUtc - midnightUtc;
+  return new Date(midnightUtc - offset).toISOString();
 }
