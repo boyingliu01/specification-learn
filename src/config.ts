@@ -2,6 +2,29 @@ export interface Clock {
   now(): Date;
 }
 
+export interface DingTalkOAuthConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scope: string;
+  /** Test seam: injected fetch for the OAuth token/userinfo calls. */
+  fetchImpl?: typeof fetch;
+}
+
+export interface AuthConfig {
+  /** HMAC secret for the session cookie; falls back to GATEWAY_SECRET. */
+  sessionSecret?: string;
+  /** Dev-only login route (/auth/dev-login). Never enabled when NODE_ENV=production. */
+  devLogin: boolean;
+  ttlSeconds: number;
+  cookieSecure: boolean;
+  cookieName: string;
+  dingtalkOauth?: DingTalkOAuthConfig;
+}
+
 export interface AppConfig {
   clock: Clock;
   dbPath: string;
@@ -27,6 +50,8 @@ export interface AppConfig {
   staticDir?: string;
   maintenanceRetentionDays: number;
   auditRetentionDays: number;
+  /** Embedded browser auth (DingTalk OAuth session cookie + dev login). Optional; gateway signing still works. */
+  auth?: AuthConfig;
   limits: {
     maxAnswersPerQuestionPerDay: number;
     importMaxItems: number;
@@ -115,6 +140,29 @@ export const DEFAULT_SCHEDULER = { dailyTime: '09:00', leaseSeconds: 300, retryL
 export const DEFAULT_RECHECK = { defaultMonths: 3, defaultRatio: 0.15, drawWindowDays: 1, maxDrawsPerMonth: 2 };
 export const DEFAULT_FEYNMAN = { reviewSampleRate: 0.1, maxPerQuestionPerDay: 3, minChars: 20, maxChars: 2000 };
 
+export function buildAuthConfig(env: NodeJS.ProcessEnv): AuthConfig {
+  const hasOAuth = Boolean(env.DINGTALK_CLIENT_ID && env.DINGTALK_CLIENT_SECRET && env.DINGTALK_REDIRECT_URI);
+  const dingtalkOauth: DingTalkOAuthConfig | undefined = hasOAuth
+    ? {
+        clientId: env.DINGTALK_CLIENT_ID!,
+        clientSecret: env.DINGTALK_CLIENT_SECRET!,
+        redirectUri: env.DINGTALK_REDIRECT_URI!,
+        authorizeUrl: env.DINGTALK_OAUTH_AUTHORIZE_URL ?? 'https://login.dingtalk.com/oauth2/auth',
+        tokenUrl: env.DINGTALK_OAUTH_TOKEN_URL ?? 'https://api.dingtalk.com/v1.0/oauth2/userAccessToken',
+        userInfoUrl: env.DINGTALK_OAUTH_USERINFO_URL ?? 'https://api.dingtalk.com/v1.0/contact/users/me',
+        scope: env.DINGTALK_OAUTH_SCOPE ?? 'openid',
+      }
+    : undefined;
+  return {
+    sessionSecret: env.AUTH_SESSION_SECRET ?? env.GATEWAY_SECRET,
+    devLogin: env.NODE_ENV !== 'production' && env.AUTH_DEV_LOGIN === '1',
+    ttlSeconds: Number(env.AUTH_SESSION_TTL_SECONDS ?? 604800),
+    cookieSecure: env.AUTH_COOKIE_SECURE ? env.AUTH_COOKIE_SECURE === '1' : env.NODE_ENV === 'production',
+    cookieName: 'sl_session',
+    dingtalkOauth,
+  };
+}
+
 export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const tz = overrides.timezone ?? process.env.APP_TIMEZONE ?? 'Asia/Shanghai';
   validateTimezone(tz);
@@ -145,6 +193,7 @@ export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     staticDir: process.env.WEB_DIR ?? './web/dist',
     maintenanceRetentionDays: parseBoundedDays('MAINTENANCE_RETENTION_DAYS', process.env.MAINTENANCE_RETENTION_DAYS, 365, 90, 3650),
     auditRetentionDays: parseBoundedDays('AUDIT_RETENTION_DAYS', process.env.AUDIT_RETENTION_DAYS, 180, 180, 3650),
+    auth: buildAuthConfig(process.env),
     limits: DEFAULT_LIMITS,
     ...overrides,
   };

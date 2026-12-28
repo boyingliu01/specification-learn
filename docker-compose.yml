@@ -1,0 +1,20 @@
+services:
+  learn:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DB_PATH: /data/learn.db
+      WEB_DIR: ./web/dist
+    volumes:
+      - learn-data:/data
+      - ./backups:/backups
+    restart: unless-stopped
+
+volumes:
+  learn-data:

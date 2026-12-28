@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.12.0] - 2026-12-29
+
+### Added
+- 内嵌钉钉 OAuth 登录：`/auth/login`、`/auth/callback`、`/auth/logout`、`/auth/config`；HMAC 签名会话 cookie（HttpOnly、SameSite=Lax、Secure 可配）、`GET /api/me`；首次登录自动创建 learner；开发登录仅非 production 且 `AUTH_DEV_LOGIN=1` 生效
+- 进程内调度循环（daily/due/recheck/weekly/cleanup，生产默认 60s，`SCHEDULER_INTERVAL_SECONDS` 可配/可关）；维护页调度面板可手动触发并查看状态
+- Web：App 用 `/api/me` 引导身份；登录页支持钉钉登录/开发登录；**用户管理**页（注册/改角色/禁用启用/合并/注销数据）；题库管理支持新建/编辑/送审/发布/退役/修订/JSON 批量导入；学习页显示我的抽考、提醒偏好、周报订阅；推荐题可直接作答
+- API：`GET /api/recheck/mine`；练习作答支持 `source=recommend`
+- Playwright 浏览器 E2E（`npm run e2e`，3 条真实流程）；CI 增加 e2e job
+- 部署：`Dockerfile`（多阶段、非 root、HEALTHCHECK）、`docker-compose.yml`、`.env.example`、`.dockerignore`
+- 运维脚本：`scripts/set-role.mjs`、`scripts/backup-db.mjs`（SQLite 在线备份）、`scripts/restore-db.mjs`
+- 文档：`docs/03-部署与运维.md`、README 重写
+
+### Changed
+- `src/app.ts` 拆分为 `src/routes/{auth,questions,learning,users,admin}.ts` + `context.ts`/`guards.ts`（app.ts ~1060 行 → 239 行）
+- `validateQuestionInput` 拆分为小校验函数（CCN 45 降至阻塞阈值以下，不再进入基线）
+- `/api/health` 的 version 改为读取 `package.json`
+- CCN 基线刷新（路由模块加 `@no-test-required` 说明，由 API 集成测试覆盖）
+
+### Fixed
+- Docker 构建：better-sqlite3 在 slim 基础镜像无预编译且缺构建工具 → 构建阶段改用 `node:24-bookworm`（自带 python3/make/g++）；镜像构建与冒烟（health 200、SPA 200）已验证
+- CI workflow 顶层 permissions 与 e2e job
+
+### Tests
+- 后端 27 files / 196 tests、web 16 tests、e2e 3 tests 全通过；覆盖率 94.7%；lint/tsc 通过
+
 ## [0.11.2] - 2026-12-29
 
 ### Fixed

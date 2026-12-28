@@ -15,6 +15,14 @@
       </div>
       <pre v-if="result">{{ JSON.stringify(result, null, 2) }}</pre>
     </div>
+    <div class="card">
+      <h2>调度</h2>
+      <div class="row">
+        <button v-for="t in tasks" :key="t" class="secondary" @click="runTask(t)">{{ t }}</button>
+      </div>
+      <pre v-if="schedResult">{{ JSON.stringify(schedResult, null, 2) }}</pre>
+      <pre v-if="schedStatus">{{ JSON.stringify(schedStatus, null, 2) }}</pre>
+    </div>
   </div>
 </template>
 <script setup lang="ts">
@@ -22,7 +30,21 @@ import { onMounted, ref } from 'vue';
 import { api } from '../api.js';
 const stats = ref<any>(null); const error = ref(''); const result = ref<any>(null);
 const retention = ref(365); const auditRetention = ref(180);
-async function load() { try { stats.value = await api.get('/api/admin/maintenance/stats'); } catch (e: any) { error.value = e.message; } }
+const tasks = ['daily', 'due', 'recheck', 'weekly', 'cleanup', 'all'];
+const schedResult = ref<any>(null); const schedStatus = ref<any>(null);
+async function runTask(task: string) {
+  error.value = '';
+  try {
+    schedResult.value = await api.post('/api/scheduler/run', { task });
+    schedStatus.value = await api.get('/api/scheduler/status');
+  } catch (e: any) { error.value = e.message; }
+}
+async function load() {
+  try {
+    stats.value = await api.get('/api/admin/maintenance/stats');
+    schedStatus.value = await api.get('/api/scheduler/status');
+  } catch (e: any) { error.value = e.message; }
+}
 async function cleanup(dryRun: boolean) {
   error.value = '';
   try {

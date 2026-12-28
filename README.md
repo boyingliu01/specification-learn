@@ -2,106 +2,127 @@
 
 > 把"每年考一次"换成"每天 1 分钟 + 偶尔被抽到一次"：学习闭环 + 记忆系统 + 轻量验证。
 
-Node/TypeScript + Fastify + SQLite 的后端服务，加 Vue 3 + Vite 的 Web SPA（学习页 + 管理后台）。
+Node/TypeScript + Fastify + SQLite 后端，Vue 3 + Vite 的 Web SPA（学习页 + 管理后台），支持钉钉 OAuth 登录、内置定时调度、Docker 部署与数据库备份。
 
-## 功能概览（当前 v11）
+## 功能概览（v0.12）
 
-- **学习闭环**：每日一练、SM-2 记忆队列与到期复习、薄弱维度推荐练习、错题本、连续打卡、学习会话
-- **抽考（recheck）**：月度抽签、抽考作答、提交判分、逐题结果快照（`recheck_grades`）、抽考月度统计
+- **登录与身份**：内嵌钉钉 OAuth 登录（`/auth/login` → `/auth/callback`，HMAC 签名的 `sl_session` cookie + `GET /api/me`），或外部网关注入签名头；生产禁用开发登录；首个管理员可用 `BOOTSTRAP_USERS` 或 `scripts/set-role.mjs` 引导
+- **学习闭环**：每日一练、SM-2 记忆队列与到期复习、薄弱维度推荐练习（可直接作答）、错题本、连续打卡、学习会话、提醒时间/开关偏好、周报订阅
+- **抽考（recheck）**：月度抽签、我的抽考列表、作答判分、逐题结果快照（`recheck_grades`）、抽考月度统计
 - **费曼复述**：提交、assist 要点（启发式/LLM）、抽检队列、我的提交列表
-- **题库**：审核/发布/退役状态机、题目修订（`question_revision` 血缘 `root_id/parent_id`、`revise` 复制新版本、`publish-revision` 事务发布并退役旧版）、搜索与筛选、CSV/JSON 导入、种子数据
-- **反馈**：学员对题反馈、复审队列、处置（退役/忽略 + 备注）、反馈列表
-- **统计与报告**：概览、维度掌握度、必考、最难题、遗忘曲线、薄弱点、难度分布、抽考月度、个人/组织月度报告 + CSV 导出（全部有隐私/最小样本口径）
-- **通知与调度**：每日一题、到期提醒、周报（订阅 + 上一 ISO 周窗口，本地时区边界、同周幂等）、钉钉 notifier、调度租约（daily/due/recheck/cleanup/weekly）
-- **用户与治理**：用户注册/角色/禁用启用/合并、账号注销与恢复（墓碑 + union_id 历史）、审计查询/导出、维护清理（默认 `dry_run=true`、审计保留期独立、`question_revision` 永久保留）
-- **安全**：网关 HMAC 验签（fail-closed，未配置 `GATEWAY_SECRET` 时非公共路由 401）、角色 + `selfOrAdmin`、静态托管防路径穿越/符号链接、CSP + nosniff + 缓存策略、生产启动强制校验密钥
-- **Web SPA**：`#/practice` `#/learn` `#/feynman` `#/recheck/:id`、`#/admin`（首页/题库/反馈/统计/审计/维护）；`#/login` 仅开发构建
+- **题库**：审核/发布/退役状态机、修订（`question_revision` 血缘、`revise` 复制新版本、`publish-revision` 事务发布并退役旧版）、搜索筛选、后台新建/编辑/JSON 批量导入/修订、种子数据、YAML→JSON 工具
+- **反馈**：学员对题反馈、复审队列、处置、反馈列表
+- **统计与报告**：概览、维度、必考、最难题、遗忘曲线、薄弱点、难度分布、抽考月度、个人/组织月度报告 + CSV 导出（隐私/最小样本口径保护）
+- **通知与调度**：每日一题、到期提醒、周报（上一 ISO 周、本地时区边界、同周幂等）、钉钉 notifier；**进程内调度循环**（生产默认 60s，无需外部 cron）+ 后台维护页手动触发与运行记录
+- **用户与治理**：后台用户管理（注册/角色/禁用启用/合并/注销数据）、账号注销与恢复（墓碑 + union_id 历史）、审计查询/导出、维护清理（默认 dry-run、审计保留期独立、修订永久保留）
+- **安全**：会话 cookie（HttpOnly/SameSite/Secure）与网关 HMAC 双通道、角色 + `selfOrAdmin`、静态托管防穿越/符号链接、CSP + nosniff、生产启动强制校验密钥、fail-closed 认证
+- **Web SPA**：`#/practice` `#/learn` `#/feynman` `#/recheck/:id` `#/login` + 管理后台 `#/admin`（题库/用户/反馈/统计/审计/维护）
+- **工程**：171+ 后端测试、16 web 测试、Playwright 浏览器 e2e（`npm run e2e`）、覆盖率阈值、Docker/Compose、备份/恢复脚本、CI workflow
 
 ## 目录结构
 
 ```
-src/               后端（Fastify 路由 app.ts、services/、domain/、storage/、scheduler/、notifier/、auth/、http/）
-web/               前端 SPA（Vue 3 + Vite + TS，手写 hash 路由，无 UI/路由库）
-test/              后端 vitest 测试
-scripts/           种子数据、YAML 转换、CCN 基线工具（scripts/ccn-report.cjs）
-docs/              方案、题库指南、ADR、各版本设计文档
-.github/workflows/ CI（后端 + 前端）
+src/                后端（app.ts 路由、services/、domain/、storage/、scheduler/、notifier/、auth/、http/）
+web/                前端 SPA（Vue 3 + Vite + TS，手写 hash 路由）+ Playwright e2e
+test/               后端 vitest 测试
+scripts/            种子数据、YAML→JSON、set-role、备份/恢复、CCN 基线工具
+docs/               方案/题库/部署指南、ADR、各版本设计文档
+.github/workflows/  CI（后端 + 前端 + e2e）
 ```
 
-## 开发
+## 快速开始（本地开发）
 
-前置：Node 24+（本机验证 v24.22.3）、Python（`lizard` 用于复杂度门禁）。
+前置：Node 24+、（可选复杂度门禁）`lizard`、Python。
 
 ```bash
 npm install
-npm run dev             # tsx src/server.ts（热启动）
-npm test                # 后端测试（171 tests）
-npm run test:web        # web 逻辑测试（16 tests，需先 cd web && npm install）
-npm run coverage        # 后端覆盖率（带阈值：statements/lines 85%、branches 70%、functions 80%，src/ 范围）
-npm run typecheck       # 后端 tsc
-npm run typecheck:web   # web tsc（含 .vue 模块声明）
-npm run lint            # eslint
-npm run build           # 后端编译到 dist/
-npm run build:web       # vite build → web/dist
-npm run verify          # typecheck + typecheck:web + lint + coverage + test:web + build + build:web
+cd web && npm install && cd ..
+npm run dev               # tsx src/server.ts；或先 npm run build && npm run start
+npm run build:web         # vite build → web/dist（后端会静态托管）
+
+npm test                  # 后端测试
+npm run test:web          # web 逻辑测试
+npm run coverage          # 后端覆盖率（src/：statements/lines 85%、branches 70%、functions 80%）
+npm run typecheck && npm run typecheck:web && npm run lint
+npm run verify            # typecheck + typecheck:web + lint + coverage + test:web + build + build:web
+npm run e2e               # Playwright 浏览器测试（需要 web 端已安装 @playwright/test 与 chromium；见 web/e2e/README.md）
 ```
 
-Web 单独开发：`cd web && npm install && npm run dev`（vite dev server；生产由后端静态托管 `web/dist`）。
+### 本地登录
 
-## 环境变量
+- **钉钉 OAuth**：设置 `DINGTALK_CLIENT_ID` / `DINGTALK_CLIENT_SECRET` / `DINGTALK_REDIRECT_URI`；打开 `/auth/login`。
+- **开发/演示登录**（非 production 且 `AUTH_DEV_LOGIN=1`）：登录页会出现"开发/演示登录"，或直接访问 `/auth/dev-login?user=admin`；角色由 `BOOTSTRAP_USERS` 或用户管理决定。
+- 没有 `GATEWAY_SECRET` 时，非公共接口需要有效会话 cookie；仅 `GET /api/health`、`/auth/*` 与静态资源公开。
+
+## 环境变量（常用）
+
+完整示例见 [.env.example](.env.example)，部署细节见 [docs/03-部署与运维.md](docs/03-部署与运维.md)。
 
 | 变量 | 说明 |
 |---|---|
-| `DB_PATH` | SQLite 文件路径（默认 `./learn.db`） |
-| `HOST` / `PORT` | 监听地址/端口；生产建议绑定回环/内网，由网关反代 |
-| `APP_TIMEZONE` | 业务时区（默认 `Asia/Shanghai`），日界/周界/调度使用 |
-| `GATEWAY_SECRET` | 网关 HMAC 验签密钥；`NODE_ENV=production` 缺失时启动失败；未配置时非公共路由 401 |
-| `AUDIT_SALT` / `TOMBSTONE_SALT` | 审计/墓碑哈希盐；生产启动强制存在（测试用 `ALLOW_INSECURE_SALT=1` 或注入配置） |
-| `BOOTSTRAP_USERS` | 初始用户 `uid:role,uid:role`（role ∈ learner/editor/admin） |
-| `WEB_DIR` | 静态托管目录（默认 `./web/dist`，不存在则不注册静态路由） |
-| `MAINTENANCE_RETENTION_DAYS` | 业务数据保留天数（默认 365，允许 90..3650，越界启动失败） |
-| `AUDIT_RETENTION_DAYS` | 审计日志保留天数（默认 180，允许 180..3650，越界启动失败） |
-| `PUSH_TIME` | 每日推送时间（默认 `09:00`） |
-| `RETENTION_DAYS` | 旧版保留期配置（兼容保留，默认 365） |
-| `DINGTALK_WEBHOOK` | 钉钉群机器人 webhook（可无；无则 LogNotifier） |
-| `DINGTALK_OAUTH_ENABLED` | 钉钉 OAuth mock 回调开关（`1` 启用） |
-| `LLM_ENDPOINT` | 费曼 assist 的 LLM 端点（可无，回退启发式） |
+| `DB_PATH` / `WEB_DIR` | SQLite 路径 / SPA 构建目录（默认 `./learn.db`、`./web/dist`） |
+| `HOST` / `PORT` | 监听地址端口（默认 `127.0.0.1:3000`） |
+| `APP_TIMEZONE` | 业务时区（默认 `Asia/Shanghai`） |
+| `GATEWAY_SECRET` | 网关 HMAC / 会话密钥回退；生产必填 |
+| `AUTH_SESSION_SECRET` | 会话 cookie HMAC 密钥（未设回退 `GATEWAY_SECRET`） |
+| `AUTH_COOKIE_SECURE` | 生产默认 1；纯 HTTP 本地试点可设 0 |
+| `AUTH_DEV_LOGIN` | `1` 时（且非 production）启用开发登录 |
+| `DINGTALK_CLIENT_ID` / `DINGTALK_CLIENT_SECRET` / `DINGTALK_REDIRECT_URI` | 钉钉 OAuth 登录配置 |
+| `DINGTALK_OAUTH_AUTHORIZE_URL` / `TOKEN_URL` / `USERINFO_URL` / `SCOPE` | 可选端点覆盖（默认钉钉生产端点） |
+| `BOOTSTRAP_USERS` | `unionId:admin,...` 首次引导管理员/编辑 |
+| `AUDIT_SALT` / `TOMBSTONE_SALT` | 生产必填；测试可用 `ALLOW_INSECURE_SALT=1` |
+| `SCHEDULER_INTERVAL_SECONDS` | 内置调度周期（生产默认 60；0 关闭，改外部 cron 调 `/api/scheduler/run`） |
+| `PUSH_TIME` | 每日默认推送时间（默认 `09:00`） |
+| `MAINTENANCE_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | 业务/审计保留天数（默认 365/180，带上下限校验） |
+| `DINGTALK_WEBHOOK` | 钉钉群机器人通知（不配用 LogNotifier） |
+| `LLM_ENDPOINT` | 费曼 assist 的 LLM 端点（不配用启发式） |
 
-## 认证（网关信任边界）
+## 部署
 
-- 网关校验钉钉身份后注入 `x-user-id` / `x-role`（learner/editor/admin），并**剥离**入站同名头。
-- `x-gateway-sig: v1.<ts>.<nonce>.<hmac>`，HMAC-SHA256 覆盖 method / 完整 request target / ts / nonce / user-id / role / body。
-- 静态托管仅 `GET /`、`GET /assets/*` 公开；`/api/health` 公开。
+**Docker（推荐）**：
+
+```bash
+cp .env.example .env   # 修改密钥/钉钉 OAuth/域名
+docker compose up -d --build
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+生产经反向代理（Caddy/Nginx）HTTPS 暴露；首次管理员引导、备份恢复、systemd 示例、探活与排障见 **[docs/03-部署与运维.md](docs/03-部署与运维.md)**。
+
+**备份/恢复**：
+
+```bash
+npm run backup -- ./learn.db ./backups      # 或 node scripts/backup-db.mjs <db> <outDir>
+node scripts/restore-db.mjs <backup.db> <target.db>   # 停服后执行
+node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
+```
+
+## 认证模型（摘要）
+
+- **内嵌会话**：`GET /auth/login` 302 到钉钉授权页（带 state cookie）→ `GET /auth/callback` 用 code 换 token、取 unionId、自动建 learner 用户（已删除/合并账号拒绝）→ 种 `sl_session`（HMAC-SHA256、HttpOnly、SameSite=Lax、可选 Secure、默认 7 天）→ `GET /api/me` 返回身份；角色以数据库为准。
+- **外部网关**：请求带 `x-user-id`/`x-role`/`x-gateway-sig`（`v1.<ts>.<nonce>.<hmac>`，覆盖 method/完整 target/ts/nonce/uid/role/body；±60s + nonce 防重放）。
+- 静态托管仅 `GET /`、`GET /assets/*` 公开；写入接口需已认证。
 
 ## 文档
 
 - [docs/01-项目方案.md](docs/01-项目方案.md) — 方案总览
-- [docs/02-题库生产与样例.md](docs/02-题库生产与样例.md) — 题库生产指南
+- [docs/02-题库生产与样例.md](docs/02-题库生产与样例.md) — 题库生产指南（YAML 样例）
+- [docs/03-部署与运维.md](docs/03-部署与运维.md) — 部署、钉钉 OAuth 配置、备份恢复、监控排障
 - [CONTEXT.md](CONTEXT.md) — 领域词汇与设计原则
-- 架构决策（ADR）：
-  - [docs/adr/0001-backend-node-fastify-sqlite.md](docs/adr/0001-backend-node-fastify-sqlite.md)
-  - [docs/adr/0002-v2-push-scheduler-and-privacy.md](docs/adr/0002-v2-push-scheduler-and-privacy.md)
-  - [docs/adr/0003-v3-reports-and-privacy-contract.md](docs/adr/0003-v3-reports-and-privacy-contract.md)
-- 设计文档（`docs/plans/`）：
-  - [2026-12-26-learn-service-mvp-design.md](docs/plans/2026-12-26-learn-service-mvp-design.md)（v1）
-  - [2026-12-26-learn-service-v2-design.md](docs/plans/2026-12-26-learn-service-v2-design.md)
-  - [2026-12-26-learn-service-v3-design.md](docs/plans/2026-12-26-learn-service-v3-design.md)
-  - [2026-12-26-learn-service-v4-design.md](docs/plans/2026-12-26-learn-service-v4-design.md)
-  - [2026-12-27-learn-service-v5-design.md](docs/plans/2026-12-27-learn-service-v5-design.md)
-  - [2026-12-27-learn-service-v6-design.md](docs/plans/2026-12-27-learn-service-v6-design.md)
-  - [2026-12-27-learn-service-v7-design.md](docs/plans/2026-12-27-learn-service-v7-design.md)
-  - [2026-12-27-learn-service-v8-design.md](docs/plans/2026-12-27-learn-service-v8-design.md)
-  - [2026-12-27-learn-service-v9-design.md](docs/plans/2026-12-27-learn-service-v9-design.md)
-  - [2026-12-28-learn-service-v10-design.md](docs/plans/2026-12-28-learn-service-v10-design.md)
-  - [2026-12-28-learn-service-v11-design.md](docs/plans/2026-12-28-learn-service-v11-design.md)
+- ADR：[0001](docs/adr/0001-backend-node-fastify-sqlite.md) · [0002](docs/adr/0002-v2-push-scheduler-and-privacy.md) · [0003](docs/adr/0003-v3-reports-and-privacy-contract.md)
+- 设计文档（`docs/plans/`）：v1–v11 各版本设计；v0.12 为上线硬化（认证/管理界面/调度/e2e/部署）
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## 质量与门禁
 
-- 本地 xp-gate 全局 hooks（pre-commit/pre-push）在提交时运行质量门禁；CCN 基线在 `.ccn-baseline.json`，验证脚本在 `scripts/ccn-report.cjs`（从 xp-gate 同步的 vendored 工具，`--write-baseline` 刷新，`--check` 校验）。
-- 已通过配置：`npm run verify` 全绿；覆盖阈值见上；CI 在 `.github/workflows/ci.yml` 中分别跑后端与前端。
-- 架构层边界目前通过评审 + `.architecture-skip` 说明（无外置 archlint 配置）。
+- `npm run verify` 全绿（typecheck、typecheck:web、lint、coverage 阈值、test:web、build、build:web）。
+- Git hooks（xp-gate）：pre-commit 跑 Gate 0–13（在非保护分支提交时免版本门禁）；CCN 基线 `.ccn-baseline.json` 用 `scripts/ccn-report.cjs --write-baseline` 刷新。
+- CI：`.github/workflows/ci.yml`（后端、前端、e2e）；需仓库 Actions 已启用且有可用额度。
+- E2E：`npm run e2e`（Playwright，使用开发登录 + 真实构建产物 + 真实服务进程）。
 
 ## 已知限制 / 路线
 
-- 无真实浏览器 e2e（`web/playwright.config.ts` + `web/e2e/smoke.spec.ts` 已备，未接入 CI）；钉钉 OAuth 目前为 mock 回调；月报调度（`monthly`）暂不投递；真实种子题库内容待替换占位题。
+- 月报订阅（`monthly`）可保存但暂不投递（周报已实现）。
+- 真实规范题库需由组织导入（支持 JSON 批量导入 / YAML→JSON 脚本）；内置种子为演示题。
+- 无外置 archlint 配置（`.architecture-skip` 说明层边界靠评审）。
+- GitHub Actions 在部分账号/私有仓库需先在 Settings → Actions 启用或调整额度。

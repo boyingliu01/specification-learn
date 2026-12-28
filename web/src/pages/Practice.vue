@@ -4,7 +4,11 @@
       <button class="secondary" @click="loadRecommend">按薄弱点推荐</button>
       <div v-if="recommend.length" class="rec">
         <h4>推荐练习（{{ recommend.length }}）</h4>
-        <ul><li v-for="r in recommend" :key="r.id">{{ r.dimension }} · {{ r.prompt.slice(0, 40) }}</li></ul>
+        <ul>
+          <li v-for="r in recommend" :key="r.id" style="cursor:pointer" @click="pick(r)">
+            {{ r.dimension }} · {{ r.prompt.slice(0, 40) }}
+          </li>
+        </ul>
       </div>
     </div>
     <div v-if="loading" class="card">加载中…</div>
@@ -55,18 +59,27 @@ const answer = ref('');
 const submitting = ref(false);
 const result = ref<any>(null);
 const recommend = ref<any[]>([]);
+const source = ref<'micro' | 'recommend'>('micro');
+const feedbackReason = ref('ambiguous');
+const feedbackSent = ref(false);
+
 async function loadRecommend() {
   try { recommend.value = (await api.get<any>('/api/practice/recommend')).items; } catch (e: any) { error.value = e.message; }
 }
-const feedbackReason = ref('ambiguous');
-const feedbackSent = ref(false);
+function pick(r: any) {
+  question.value = r;
+  answer.value = '';
+  result.value = null;
+  error.value = '';
+  feedbackSent.value = false;
+  source.value = 'recommend';
+}
 async function sendFeedback() {
   if (!question.value) return;
   try { await api.post(`/api/questions/${question.value.id}/feedback`, { reason: feedbackReason.value }); feedbackSent.value = true; } catch (e: any) { error.value = e.message; }
 }
-
 async function load() {
-  loading.value = true; error.value = ''; result.value = null; answer.value = ''; feedbackSent.value = false;
+  loading.value = true; error.value = ''; result.value = null; answer.value = ''; feedbackSent.value = false; source.value = 'micro';
   try {
     const r = await api.get<any>('/api/practice/today?limit=1');
     question.value = r.questions?.[0] ?? null;
@@ -77,7 +90,7 @@ async function submit() {
   if (!question.value || !answer.value) return;
   submitting.value = true;
   try {
-    result.value = await api.post<any>('/api/practice/attempts', { question_id: question.value.id, answer: answer.value }, { 'idempotency-key': newIdempotencyKey() });
+    result.value = await api.post<any>('/api/practice/attempts', { question_id: question.value.id, answer: answer.value, source: source.value }, { 'idempotency-key': newIdempotencyKey() });
   } catch (e: any) { error.value = e.message; }
   submitting.value = false;
 }

@@ -11,6 +11,7 @@ const ROUTES: { pattern: RegExp; name: string; keys: string[] }[] = [
   { pattern: /^\/admin\/feedback$/, name: 'admin-feedback', keys: [] },
   { pattern: /^\/admin\/stats$/, name: 'admin-stats', keys: [] },
   { pattern: /^\/admin\/audit$/, name: 'admin-audit', keys: [] },
+  { pattern: /^\/admin\/users$/, name: 'admin-users', keys: [] },
   { pattern: /^\/admin\/maintenance$/, name: 'admin-maintenance', keys: [] },
   { pattern: /^\/feynman$/, name: 'feynman', keys: [] },
 ];
@@ -45,6 +46,7 @@ export function routeToPage(route: Route): string {
     case 'admin-feedback': return 'AdminFeedback';
     case 'admin-stats': return 'AdminStats';
     case 'admin-audit': return 'AdminAudit';
+    case 'admin-users': return 'AdminUsers';
     case 'admin-maintenance': return 'AdminMaintenance';
     case 'feynman': return 'Feynman';
     default: return 'Practice';

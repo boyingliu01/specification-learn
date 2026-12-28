@@ -59,78 +59,111 @@ export interface ImportResult {
   errors: ImportError[];
 }
 
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((t) => typeof t === 'string');
+}
+
+function checkHeaderFields(o: Record<string, unknown>): string | null {
+  for (const key of Object.keys(o)) {
+    if (!ALLOWED_IMPORT_FIELDS.has(key)) return `未知字段: ${key}`;
+  }
+  for (const f of REQUIRED_FIELDS) {
+    if (o[f] === undefined || o[f] === null || o[f] === '') return `缺少必填字段: ${f}`;
+  }
+  return null;
+}
+
+function checkTypeAndStatus(o: Record<string, unknown>): string | null {
+  const type = o.type;
+  if (typeof type !== 'string' || !QUESTION_TYPES.includes(type as QuestionType)) {
+    return `非法题型: ${String(type)}`;
+  }
+  if (o.status !== undefined && o.status !== 'draft') {
+    return '导入题目必须为 draft 状态（审核通过后才能发布）';
+  }
+  return null;
+}
+
+function checkDifficulty(o: Record<string, unknown>): string | null {
+  const difficulty = Number(o.difficulty);
+  if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 3) {
+    return `difficulty 必须为 1-3 的整数: ${String(o.difficulty)}`;
+  }
+  return null;
+}
+
+function checkTextFields(o: Record<string, unknown>): string | null {
+  if (typeof o.prompt !== 'string' || typeof o.explanation !== 'string' || typeof o.source !== 'string') {
+    return 'prompt/explanation/source 必须为字符串';
+  }
+  return null;
+}
+
+function checkCollections(o: Record<string, unknown>): string | null {
+  if (o.tags !== undefined && !isStringArray(o.tags)) return 'tags 必须为字符串数组';
+  if (o.options !== undefined && o.options !== null && !isStringArray(o.options)) return 'options 必须为字符串数组';
+  return null;
+}
+
+function checkOrderingFields(o: Record<string, unknown>): string | null {
+  const items = o.items;
+  if (!isStringArray(items) || items.length < 2) {
+    return 'ordering 题需要 items 字符串数组（至少 2 项）';
+  }
+  if (!isStringArray(o.answer) || o.answer.length !== items.length) {
+    return 'ordering 题 answer 必须为与 items 等长的字符串数组';
+  }
+  return null;
+}
+
+function checkTypeSpecificFields(o: Record<string, unknown>, qtype: QuestionType): string | null {
+  if (qtype === 'ordering') return checkOrderingFields(o);
+  if (qtype === 'multi' && typeof o.answer !== 'string' && !Array.isArray(o.answer)) {
+    return 'multi 题 answer 必须为字符串或字符串数组';
+  }
+  if (qtype === 'feynman' && o.rubric !== undefined && !isStringArray(o.rubric)) {
+    return 'rubric 必须为字符串数组';
+  }
+  return null;
+}
+
 export function validateQuestionInput(raw: unknown): { ok: true; value: Omit<Question, 'createdAt' | 'updatedAt'> } | { ok: false; error: string } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { ok: false, error: '题目必须是对象' };
   }
   const o = raw as Record<string, unknown>;
-  for (const key of Object.keys(o)) {
-    if (!ALLOWED_IMPORT_FIELDS.has(key)) return { ok: false, error: `未知字段: ${key}` };
+  const checks = [checkHeaderFields, checkTypeAndStatus, checkDifficulty, checkTextFields, checkCollections];
+  for (const check of checks) {
+    const error = check(o);
+    if (error) return { ok: false, error };
   }
-  for (const f of REQUIRED_FIELDS) {
-    if (o[f] === undefined || o[f] === null || o[f] === '') return { ok: false, error: `缺少必填字段: ${f}` };
-  }
-  const type = o.type;
-  if (typeof type !== 'string' || !QUESTION_TYPES.includes(type as QuestionType)) {
-    return { ok: false, error: `非法题型: ${String(type)}` };
-  }
-  if (o.status !== undefined && o.status !== 'draft') {
-    return { ok: false, error: '导入题目必须为 draft 状态（审核通过后才能发布）' };
-  }
-  const difficulty = Number(o.difficulty);
-  if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 3) {
-    return { ok: false, error: `difficulty 必须为 1-3 的整数: ${String(o.difficulty)}` };
-  }
-  if (typeof o.prompt !== 'string' || typeof o.explanation !== 'string' || typeof o.source !== 'string') {
-    return { ok: false, error: 'prompt/explanation/source 必须为字符串' };
-  }
-  const tags = o.tags === undefined ? [] : o.tags;
-  if (!Array.isArray(tags) || tags.some((t) => typeof t !== 'string')) return { ok: false, error: 'tags 必须为字符串数组' };
-  const options = o.options === undefined ? null : o.options;
-  if (options !== null && (!Array.isArray(options) || options.some((t) => typeof t !== 'string'))) {
-    return { ok: false, error: 'options 必须为字符串数组' };
-  }
-  const mustKnow = o.must_know === true;
-  const qtype = type as QuestionType;
+  const qtype = o.type as QuestionType;
+  const typeError = checkTypeSpecificFields(o, qtype);
+  if (typeError) return { ok: false, error: typeError };
+  return { ok: true, value: buildQuestionValue(o, qtype) };
+}
 
-  if (qtype === 'ordering') {
-    const items = o.items;
-    const ans = o.answer;
-    if (!Array.isArray(items) || items.some((t) => typeof t !== 'string') || items.length < 2) {
-      return { ok: false, error: 'ordering 题需要 items 字符串数组（至少 2 项）' };
-    }
-    if (!Array.isArray(ans) || ans.some((t) => typeof t !== 'string') || ans.length !== items.length) {
-      return { ok: false, error: 'ordering 题 answer 必须为与 items 等长的字符串数组' };
-    }
-  }
-  if (qtype === 'multi' && (typeof o.answer !== 'string' && !Array.isArray(o.answer))) {
-    return { ok: false, error: 'multi 题 answer 必须为字符串或字符串数组' };
-  }
-  if (qtype === 'feynman' && o.rubric !== undefined && (!Array.isArray(o.rubric) || o.rubric.some((t) => typeof t !== 'string'))) {
-    return { ok: false, error: 'rubric 必须为字符串数组' };
-  }
-  const answer = Array.isArray(o.answer) ? o.answer.map(String) : String(o.answer);
+function buildQuestionValue(o: Record<string, unknown>, qtype: QuestionType): Omit<Question, 'createdAt' | 'updatedAt'> {
+  const tags = (o.tags === undefined ? [] : o.tags) as string[];
+  const options = (o.options === undefined ? null : o.options) as string[] | null;
   return {
-    ok: true,
-    value: {
-      id: String(o.id),
-      type: qtype,
-      dimension: String(o.dimension),
-      difficulty,
-      prompt: String(o.prompt),
-      options: options as string[] | null,
-      answer,
-      explanation: String(o.explanation),
-      source: String(o.source),
-      tags: tags as string[],
-      mustKnow,
-      items: (o.items as string[] | undefined) ?? null,
-      rubric: (o.rubric as string[] | undefined) ?? null,
-      timeLimitSec: o.time_limit_sec === undefined ? null : Number(o.time_limit_sec),
-      status: 'draft',
-      version: 1,
-      reviewedBy: null,
-    },
+    id: String(o.id),
+    type: qtype,
+    dimension: String(o.dimension),
+    difficulty: Number(o.difficulty),
+    prompt: String(o.prompt),
+    options,
+    answer: Array.isArray(o.answer) ? o.answer.map(String) : String(o.answer),
+    explanation: String(o.explanation),
+    source: String(o.source),
+    tags,
+    mustKnow: o.must_know === true,
+    items: (o.items as string[] | undefined) ?? null,
+    rubric: (o.rubric as string[] | undefined) ?? null,
+    timeLimitSec: o.time_limit_sec === undefined ? null : Number(o.time_limit_sec),
+    status: 'draft',
+    version: 1,
+    reviewedBy: null,
   };
 }
 

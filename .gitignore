@@ -12,3 +12,7 @@ coverage/
 web/dist/
 web/node_modules/
 .sprint-state/
+
+web/test-results/
+web/playwright-report/
+.audit-log.jsonl

@@ -27,6 +27,7 @@ export interface SchedulerDeps {
   idempotency: IdempotencyRepository;
   nonces: NonceRepository;
   subscriptions?: import('../storage/repositories.js').ReportSubscriptionRepository;
+  maintenance?: import('../services/maintenance-service.js').MaintenanceService;
 }
 
 export interface RunResult {
@@ -203,6 +204,36 @@ export class Scheduler {
       }
       return { task: 'weekly', sent, skippedUsers, failed };
     });
+  }
+
+  /** Scheduled retention cleanup (same semantics as the admin cleanup endpoint, actor='scheduler'). */
+  async runCleanup(): Promise<RunResult> {
+    const { config, runs, maintenance } = this.deps;
+    if (!maintenance) return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 0 };
+    const now = config.clock.now();
+    const localDate = businessDate(now, config.timezone);
+    if (this.busy.has('cleanup')) return { task: 'cleanup', skipped: true, reason: 'in_flight', sent: 0, skippedUsers: 0, failed: 0 };
+    this.busy.add('cleanup');
+    try {
+      const lease = new Date(now.getTime() + config.scheduler.leaseSeconds * 1000).toISOString();
+      const claimed = runs.claim('cleanup', localDate, now.toISOString(), lease);
+      if (!claimed) {
+        const existing = runs.get('cleanup', localDate);
+        return { task: 'cleanup', skipped: true, reason: existing?.status === 'success' ? 'done' : 'in_flight', sent: 0, skippedUsers: 0, failed: 0 };
+      }
+      const out = maintenance.cleanup({
+        retention_days: config.maintenanceRetentionDays, audit_retention_days: config.auditRetentionDays,
+        dry_run: false, actor: 'scheduler',
+      });
+      if (!out.ok) {
+        runs.finish('cleanup', localDate, 'failed', out, config.clock.now().toISOString());
+        return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 1 };
+      }
+      runs.finish('cleanup', localDate, 'success', out.value, config.clock.now().toISOString());
+      return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 0 };
+    } finally {
+      this.busy.delete('cleanup');
+    }
   }
 
   async runAll(): Promise<RunResult[]> {
