@@ -196,6 +196,12 @@ export class RecheckRepository {
     return { id: r.id, userId: r.user_id, scheduledAt: r.scheduled_at, status: r.status, questionIds: JSON.parse(r.question_ids_json), createdAt: r.created_at };
   }
 
+  byUser(userId: string): RecheckTask[] {
+    return (this.db.prepare('SELECT * FROM recheck_task WHERE user_id = ? ORDER BY id DESC LIMIT 50').all(userId) as any[]).map((r) => ({
+      id: r.id, userId: r.user_id, scheduledAt: r.scheduled_at, status: r.status, questionIds: JSON.parse(r.question_ids_json), createdAt: r.created_at,
+    }));
+  }
+
   deleteByUser(userId: string): void {
     this.db.prepare('DELETE FROM recheck_task WHERE user_id = ?').run(userId);
   }

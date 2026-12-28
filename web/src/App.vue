@@ -7,19 +7,23 @@
         <a href="#/learn">学习页</a>
         <a href="#/feynman">费曼复述</a>
         <a v-if="identity.role === 'admin'" href="#/admin">管理后台</a>
+        <a v-else-if="identity.role === 'editor'" href="#/admin/questions">题库</a>
       </nav>
-      <span class="who" v-if="identity">{{ identity.user_id }} · {{ identity.role }} <a href="#/login">切换</a></span>
+      <span class="who" v-if="identity">{{ identity.user_id }} · {{ identity.role }} <a href="/auth/logout">退出</a></span>
+      <span class="who" v-else-if="ready"><a href="#/login">登录</a></span>
     </header>
     <main>
-      <component :is="page" :params="route.params" @nav="onNav" />
+      <div v-if="!ready" class="card">加载中…</div>
+      <component v-else :is="page" :params="route.params" @nav="onNav" />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { getIdentity, type Identity } from './state.js';
+import { getIdentity, setIdentity, clearIdentity, type Identity } from './state.js';
 import { parseHash, navigate } from './router.js';
+import { api } from './api.js';
 import Practice from './pages/Practice.vue';
 import Learn from './pages/Learn.vue';
 import Recheck from './pages/Recheck.vue';
@@ -31,14 +35,32 @@ import AdminAudit from './pages/AdminAudit.vue';
 import Login from './pages/Login.vue';
 import Feynman from './pages/Feynman.vue';
 import AdminMaintenance from './pages/AdminMaintenance.vue';
+import AdminUsers from './pages/AdminUsers.vue';
 
 const route = ref(parseHash(location.hash));
 const identity = ref<Identity | null>(getIdentity());
-const map: Record<string, any> = { practice: Practice, learn: Learn, recheck: Recheck, admin: AdminHome, feynman: Feynman, 'admin-maintenance': AdminMaintenance, 'admin-questions': AdminQuestions, 'admin-feedback': AdminFeedback, 'admin-stats': AdminStats, 'admin-audit': AdminAudit, login: Login };
+const ready = ref(false);
+const map: Record<string, any> = { practice: Practice, learn: Learn, recheck: Recheck, admin: AdminHome, feynman: Feynman, 'admin-maintenance': AdminMaintenance, 'admin-users': AdminUsers, 'admin-questions': AdminQuestions, 'admin-feedback': AdminFeedback, 'admin-stats': AdminStats, 'admin-audit': AdminAudit, login: Login };
 const page = computed(() => map[route.value.name] ?? Practice);
-function onHash() { route.value = parseHash(location.hash); identity.value = getIdentity(); }
-function onNav(name: string) { scrollTo(0, 0); }
-onMounted(() => window.addEventListener('hashchange', onHash));
+function onHash() { route.value = parseHash(location.hash); }
+function onNav(_name: string) { scrollTo(0, 0); }
+async function refreshIdentity() {
+  try {
+    const me = await api.get<{ user_id: string; role: Identity['role'] }>('/api/me');
+    const id: Identity = { user_id: me.user_id, role: me.role };
+    setIdentity(id);
+    identity.value = id;
+  } catch {
+    clearIdentity();
+    identity.value = null;
+    if (route.value.name !== 'login') location.hash = '#/login';
+  }
+}
+onMounted(async () => {
+  window.addEventListener('hashchange', onHash);
+  await refreshIdentity();
+  ready.value = true;
+});
 onUnmounted(() => window.removeEventListener('hashchange', onHash));
 void navigate;
 </script>
@@ -51,11 +73,16 @@ body { font-family: system-ui, sans-serif; margin: 0; background: #f7f8fa; color
 .who { margin-left: auto; font-size: 13px; }
 main { max-width: 1000px; margin: 0 auto; padding: 20px; }
 .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.meta { color: #64748b; font-size: 12px; }
+.tag { background: #fde68a; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
 button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
 button.secondary { background: #64748b; }
+a.btn { display: inline-block; background: #2563eb; color: #fff; border-radius: 6px; padding: 8px 16px; text-decoration: none; margin: 6px 0; }
 input, select, textarea { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; }
+textarea { width: 100%; box-sizing: border-box; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
 .bar { height: 12px; background: #dbeafe; border-radius: 6px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: #2563eb; }
 .err { color: #dc2626; }

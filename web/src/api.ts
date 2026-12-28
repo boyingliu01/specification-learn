@@ -42,6 +42,7 @@ export function createApi(opts: ApiClientOpts = {}) {
     get: <T>(path: string, extra?: Record<string, string>) => request<T>('GET', path, undefined, extra),
     post: <T>(path: string, body?: unknown, extra?: Record<string, string>) => request<T>('POST', path, body, extra),
     put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
+    patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
     del: <T>(path: string) => request<T>('DELETE', path),
     rawText: async (path: string): Promise<string> => {
       const id = getIdentity();

@@ -403,7 +403,8 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       return reply.code(404).send({ error: '题目不存在' });
     }
     const limit = config.limits.maxAnswersPerQuestionPerDay;
-    if (!practiceService.isInTodayQueue(targetUser, questionId, limit)) {
+    const fromRecommend = body.source === 'recommend' && recommendService.recommend(targetUser).items.some((i) => i.id === questionId);
+    if (!practiceService.isInTodayQueue(targetUser, questionId, limit) && !fromRecommend) {
       idempotency.delete(identity.userId, 'POST /api/practice/attempts', key);
       return reply.code(403).send({ error: '该题不在当前队列中' });
     }
@@ -914,6 +915,12 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     }, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
     return reply.code(201).send(result.value);
+  });
+  app.get('/api/recheck/mine', { preHandler: requireRole(['learner', 'editor', 'admin']) }, async (request) => {
+    const tasks = rechecks.byUser(request.identity!.userId).map((t) => ({
+      id: t.id, scheduled_at: t.scheduledAt, status: t.status, question_count: t.questionIds.length,
+    }));
+    return { tasks };
   });
   app.get('/api/recheck/:id', { preHandler: requireRole(['admin']) }, async (request, reply) => {
     const { id } = request.params as { id: string };
