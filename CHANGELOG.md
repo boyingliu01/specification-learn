@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.11.2] - 2026-12-29
+
+### Fixed
+- CI workflow 添加 `permissions: contents: read`（修复 Gate 7 IaC / checkov CKV2_GHA_1）
+
 ## [0.11.1] - 2026-12-29
 
 ### Fixed
