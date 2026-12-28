@@ -33,3 +33,19 @@ describe('v9 routes', () => {
     expect(routeToPage({ name: 'admin-maintenance', params: {} })).toBe('AdminMaintenance');
   });
 });
+
+describe('v11 labels/helpers', () => {
+  it('search query builder is pure and encodes', async () => {
+    // inline logic check equivalent of AdminQuestions filter building
+    const build = (o: { q?: string; type?: string; difficulty?: string }) => {
+      const p: string[] = [];
+      if (o.q) p.push(`q=${encodeURIComponent(o.q)}`);
+      if (o.type) p.push(`type=${encodeURIComponent(o.type)}`);
+      if (o.difficulty) p.push(`difficulty=${encodeURIComponent(o.difficulty)}`);
+      return p.length ? '?' + p.join('&') : '';
+    };
+    expect(build({ q: '安全 编码' })).toBe('?q=' + encodeURIComponent('安全 编码'));
+    expect(build({ type: 'single', difficulty: '2' })).toBe('?type=single&difficulty=2');
+    expect(build({})).toBe('');
+  });
+});

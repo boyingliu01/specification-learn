@@ -57,6 +57,32 @@ export class PracticeService {
     return { questions: picked.map(toLearnerQuestion), totalMustKnowDue: dueMustKnow.length };
   }
 
+  attemptsInWindow(userId: string, fromIso: string, toIso: string): { correct: boolean }[] {
+    return this.deps_attempts().byUser(userId).filter((a) => a.createdAt >= fromIso && a.createdAt < toIso);
+  }
+
+  private deps_attempts() { return this.deps.attempts; }
+
+  quickProgress(userId: string): { streakDays: number; dueCount: number } {
+    const { memory, checkins, clock } = this.deps;
+    const now = clock.now();
+    const today = businessDate(now, this.deps.timezone);
+    const dates = checkins.datesByUser(userId).sort();
+    let streakDays = 0;
+    if (dates.length > 0) {
+      const latest = dates[dates.length - 1]!;
+      if (latest === today || latest === shiftDay(today, -1)) {
+        streakDays = 1;
+        let prev = latest;
+        for (let i = dates.length - 2; i >= 0; i -= 1) {
+          if (dates[i] === shiftDay(prev, -1)) { streakDays += 1; prev = dates[i]!; } else break;
+        }
+      }
+    }
+    const dueCount = memory.byUser(userId).filter((m) => new Date(m.dueAt).getTime() <= now.getTime()).length;
+    return { streakDays, dueCount };
+  }
+
   isInTodayQueue(userId: string, questionId: string, limit: number): boolean {
     const { questions, memory, attempts, clock } = this.deps;
     const q = questions.get(questionId);
@@ -138,4 +164,11 @@ function timezoneOffsetMinutes(date: Date, timezone: string): number {
   const parts = Object.fromEntries(dtf.formatToParts(date).map((p) => [p.type, p.value]));
   const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) === 24 ? 0 : Number(parts.hour), Number(parts.minute), Number(parts.second));
   return Math.round((asUtc - date.getTime()) / 60000);
+}
+
+
+function shiftDay(date: string, delta: number): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
 }

@@ -218,6 +218,13 @@ export function migrate(db: Db): void {
       finished_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_assist_jobs_status ON assist_jobs(status);
+    CREATE TABLE IF NOT EXISTS report_subscription (
+      user_id TEXT PRIMARY KEY,
+      frequency TEXT NOT NULL DEFAULT 'weekly',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS question_revision (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       question_id TEXT NOT NULL,

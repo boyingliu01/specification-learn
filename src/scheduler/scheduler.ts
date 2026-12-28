@@ -26,6 +26,7 @@ export interface SchedulerDeps {
   notificationLog: NotificationLogRepository;
   idempotency: IdempotencyRepository;
   nonces: NonceRepository;
+  subscriptions?: import('../storage/repositories.js').ReportSubscriptionRepository;
 }
 
 export interface RunResult {
@@ -42,7 +43,7 @@ export class Scheduler {
 
   constructor(private readonly deps: SchedulerDeps) {}
 
-  private async withLease(task: 'daily' | 'due' | 'recheck', run: () => Promise<RunResult>): Promise<RunResult> {
+  private async withLease(task: 'daily' | 'due' | 'recheck' | 'weekly', run: () => Promise<RunResult>): Promise<RunResult> {
     const { config, runs, audit } = this.deps;
     const now = config.clock.now();
     const localDate = businessDate(now, config.timezone);
@@ -161,6 +162,49 @@ export class Scheduler {
     });
   }
 
+  /**
+   * Weekly report notification (v11): aggregate the previous ISO week
+   * [weekStart, weekStart+7d) where weekStart = Monday of localDate - 7d, and
+   * send only to weekly subscribers (enabled + push_enabled). Business date is
+   * weekStart, so the same week cannot be sent twice.
+   */
+  async runWeekly(): Promise<RunResult> {
+    const { config, preferences, deleted, notificationLog, subscriptions } = this.deps;
+    const now = config.clock.now();
+    const localDate = businessDate(now, config.timezone);
+    const monday = mondayOfLocal(localDate);
+    const weekStart = addDays(monday, -7);
+    const weekEnd = monday;
+    return this.withLease('weekly', async () => {
+      let sent = 0; let skippedUsers = 0; let failed = 0;
+      if (!subscriptions) return { task: 'weekly', sent, skippedUsers, failed };
+      const startIso = localDayStartUtc(weekStart, config.timezone);
+      const endIso = localDayStartUtc(weekEnd, config.timezone);
+      for (const sub of subscriptions.all()) {
+        if (!sub.enabled || sub.frequency !== 'weekly') { skippedUsers += 1; continue; }
+        const userId = sub.userId;
+        if (deleted.isDeleted(userId)) { skippedUsers += 1; continue; }
+        const pref = preferences.get(userId);
+        if (pref && !pref.pushEnabled) { skippedUsers += 1; continue; }
+        if (notificationLog.existsSent(userId, 'weekly', weekStart)) { skippedUsers += 1; continue; }
+        const all = this.deps.practice.attemptsInWindow(userId, startIso, endIso);
+        const total = all.length;
+        const correct = all.filter((a) => a.correct).length;
+        const rate = total === 0 ? 0 : Math.round((correct / total) * 1000) / 10;
+        const progress = this.deps.practice.quickProgress(userId);
+        const body = `上周答题 ${total} 题，正确率 ${rate}%，连续打卡 ${progress.streakDays} 天，到期 ${progress.dueCount} 题`;
+        const res = await this.deps.notifications.send(
+          { userId, kind: 'weekly', title: '上周学习周报', body, link: '/learn' },
+          { actor: 'scheduler', audit: false, businessDate: weekStart },
+        );
+        if (res.status === 'sent') sent += 1;
+        else if (res.status === 'skipped') skippedUsers += 1;
+        else failed += 1;
+      }
+      return { task: 'weekly', sent, skippedUsers, failed };
+    });
+  }
+
   async runAll(): Promise<RunResult[]> {
     return [await this.runDaily(), await this.runDue(), await this.runRecheck()];
   }
@@ -177,4 +221,29 @@ function shuffle<T>(arr: T[], random: () => number): T[] {
     [copy[i], copy[j]] = [copy[j]!, copy[i]!];
   }
   return copy;
+}
+
+
+function mondayOfLocal(date: string): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() - (day - 1));
+  return d.toISOString().slice(0, 10);
+}
+function addDays(date: string, delta: number): string {
+  const d = new Date(`${date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+/** UTC instant of 00:00 in the given IANA timezone for a YYYY-MM-DD date. */
+function localDayStartUtc(date: string, timezone: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const midnightUtc = Date.UTC(y!, m! - 1, d!, 0, 0, 0);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(midnightUtc));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+  // offset = localWallClock - utcInstant → the local midnight instant is midnightUtc - offset
+  const offset = asUtc - midnightUtc;
+  return new Date(midnightUtc - offset).toISOString();
 }

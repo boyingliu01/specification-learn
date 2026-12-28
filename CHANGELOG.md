@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0] - 2026-12-28
+
+### Added
+- GET /api/questions 搜索筛选 [admin/editor]：q（题干/解析/来源/选项/标签子串）、type、difficulty、tag、limit(1..100)、offset；返回 {questions,total}
+- GET /api/practice/recommend [本人或 admin]：due（must_know 优先）→ weak（薄弱维度）→ fresh，≤10，剥离答案
+- report_subscription 表 + GET/PUT /api/users/:user_id/report-subscription [selfOrAdmin]（frequency weekly|monthly；新建默认 enabled=false；审计；DELETE user data 清理）
+- 周报通知：NotificationKind 'weekly'；POST /api/scheduler/run {task:'weekly'} [admin]（上一 ISO 周窗口、本地时区边界、同周幂等、仅统计数字）
+- web：AdminQuestions 搜索/筛选；Practice "按薄弱点推荐"；Learn 周报订阅开关
+
+### Fixed
+- 周报窗口按业务时区本地 00:00 换算 UTC 时刻
+- 订阅 PUT 不隐式启用
 ## [0.10.0] - 2026-12-28
 
 ### Added
