@@ -7,7 +7,7 @@ import {
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
   UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository, RecheckGradeRepository,
-  QuestionRevisionRepository,
+  QuestionRevisionRepository, ReportSubscriptionRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService, toLearnerQuestion } from './services/practice-service.js';
@@ -18,6 +18,7 @@ import { FeynmanService } from './services/feynman-service.js';
 import { ReportService } from './services/report-service.js';
 import { MaintenanceService } from './services/maintenance-service.js';
 import { RevisionService } from './services/revision-service.js';
+import { RecommendService } from './services/recommend-service.js';
 import { FeedbackService } from './services/feedback-service.js';
 import { seedQuestions, buildBulkSeed } from './seed.js';
 import { UserService } from './services/user-service.js';
@@ -74,6 +75,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const assistJobs = new AssistJobRepository(db);
   const recheckGrades = new RecheckGradeRepository(db);
   const revisionRepo = new QuestionRevisionRepository(db);
+  const subscriptionRepo = new ReportSubscriptionRepository(db);
   const sessionRepo = new LearningSessionRepository(db);
   const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config, db, unionHistory, hmacTombstone: (v: string) => hmacUser(config.tombstoneSalt, v) });
   const sessionService = new SessionService({ sessions: sessionRepo, config });
@@ -98,10 +100,12 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, recheckDraws: { byLocalMonth: (m: string) => draws.byLocalMonth(m).map((d) => ({ userId: d.userId, status: d.status })) }, config });
   const maintenanceService = new MaintenanceService({ db, config });
   const revisionService = new RevisionService({ db, questions, revisions: revisionRepo, audit, clock: config.clock });
+  const recommendService = new RecommendService({ questions, memory, attempts, deleted, clock: config.clock });
   const feedbackService = new FeedbackService({ feedback: feedbackRepo, questions, audit, config });
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
     schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
+    subscriptions: subscriptionRepo,
   });
 
   const app = Fastify({ logger: false, bodyLimit: config.limits.importMaxBytes });
@@ -205,13 +209,27 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     completeIdempotency(idempotency, request, id.userId, 'POST /api/questions', out);
     return reply.code(201).send(out);
   });
-  app.get('/api/questions', { preHandler: requireRole(['admin', 'editor']) }, async (request) => {
+  app.get('/api/questions', { preHandler: requireRole(['admin', 'editor']) }, async (request, reply) => {
     const q = request.query as Record<string, string | undefined>;
-    const list = questionService.list({
+    let list = questionService.list({
       status: q.status, dimension: q.dimension, type: q.type,
       mustKnow: q.must_know === undefined ? undefined : q.must_know === 'true',
+      difficulty: q.difficulty === undefined ? undefined : Number(q.difficulty),
+      tag: q.tag,
     });
-    return { questions: list, total: list.length };
+    if (q.q) {
+      const needle = q.q.toLowerCase();
+      list = list.filter((item) => [item.prompt, item.explanation, item.source, ...(item.options ?? []), ...item.tags]
+        .some((v) => typeof v === 'string' && v.toLowerCase().includes(needle)));
+    }
+    const total = list.length;
+    const limit = q.limit === undefined ? 50 : Number(q.limit);
+    const offset = q.offset === undefined ? 0 : Number(q.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: 'limit/offset 非法' });
+    }
+    list = list.slice(offset, offset + limit);
+    return { questions: list, total };
   });
   app.get('/api/questions/pending', { preHandler: requireRole(['admin']) }, async (request) => {
     const q = request.query as { status?: string };
@@ -354,6 +372,32 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   // DELETE: full v2 cascade + tombstone HMAC
+  app.get('/api/users/:user_id/report-subscription', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request) => {
+    const { user_id } = request.params as { user_id: string };
+    const sub = subscriptionRepo.get(user_id);
+    if (!sub) return { user_id, frequency: 'weekly', enabled: false, subscribed: false, delivery: 'pending' };
+    return { user_id, frequency: sub.frequency, enabled: sub.enabled, subscribed: true, delivery: 'pending' };
+  });
+  app.put('/api/users/:user_id/report-subscription', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
+    const { user_id } = request.params as { user_id: string };
+    const body = (request.body ?? {}) as { frequency?: string; enabled?: boolean };
+    if (body.frequency !== undefined && !['weekly', 'monthly'].includes(body.frequency)) return reply.code(400).send({ error: 'frequency 应为 weekly|monthly' });
+    if (body.enabled !== undefined && typeof body.enabled !== 'boolean') return reply.code(400).send({ error: 'enabled 必须为布尔值' });
+    const now = config.clock.now().toISOString();
+    const cur = subscriptionRepo.get(user_id);
+    const frequency = (body.frequency ?? cur?.frequency ?? 'weekly') as 'weekly' | 'monthly';
+    const enabled = body.enabled ?? cur?.enabled ?? true;
+    subscriptionRepo.upsert({ userId: user_id, frequency, enabled, createdAt: cur?.createdAt ?? now, updatedAt: now });
+    audit.append(request.identity!.userId, 'user.report_subscription', user_id, { frequency, enabled }, now);
+    return { user_id, frequency, enabled, subscribed: true, delivery: 'pending' };
+  });
+  app.get('/api/practice/recommend', { preHandler: [requireRole(['learner', 'editor', 'admin'])] }, async (request, reply) => {
+    const q = request.query as { user_id?: string };
+    const identity = request.identity!;
+    const target = q.user_id ?? identity.userId;
+    if (target !== identity.userId && identity.role !== 'admin') return reply.code(403).send({ error: '权限不足' });
+    return recommendService.recommend(target);
+  });
   app.delete('/api/users/:user_id/data', { preHandler: [requireRole(['learner', 'editor', 'admin']), selfOrAdmin] }, async (request, reply) => {
     const { user_id } = request.params as { user_id: string };
     const now = config.clock.now().toISOString();
@@ -375,6 +419,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     rechecks.deleteByUser(user_id);
     checkins.deleteByUser(user_id);
     notificationLog.deleteByUser(user_id);
+    subscriptionRepo.deleteByUser(user_id);
     feynmanRepo.deleteByUser(user_id);
     preferences.deleteByUser(user_id);
     examPasses.deleteByUser(user_id);
@@ -899,9 +944,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
       }
     }
     let result: RunResult | RunResult[];
+    if (!['daily', 'due', 'recheck', 'cleanup', 'weekly', 'all'].includes(task)) return reply.code(400).send({ error: 'task 非法' });
     if (task === 'daily') result = await scheduler.runDaily();
     else if (task === 'due') result = await scheduler.runDue();
     else if (task === 'recheck') result = await scheduler.runRecheck();
+    else if (task === 'weekly') result = await scheduler.runWeekly();
     else if (task === 'all') result = await scheduler.runAll();
     else return reply.code(400).send({ error: 'task 非法' });
     return { result };

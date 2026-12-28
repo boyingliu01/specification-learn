@@ -1,5 +1,12 @@
 <template>
   <div>
+    <div class="card">
+      <button class="secondary" @click="loadRecommend">按薄弱点推荐</button>
+      <div v-if="recommend.length" class="rec">
+        <h4>推荐练习（{{ recommend.length }}）</h4>
+        <ul><li v-for="r in recommend" :key="r.id">{{ r.dimension }} · {{ r.prompt.slice(0, 40) }}</li></ul>
+      </div>
+    </div>
     <div v-if="loading" class="card">加载中…</div>
     <div v-else-if="error" class="card err">{{ error }}</div>
     <div v-else-if="!question" class="card">今天没有题目了，去学习页看看吧。</div>
@@ -47,6 +54,10 @@ const question = ref<any>(null);
 const answer = ref('');
 const submitting = ref(false);
 const result = ref<any>(null);
+const recommend = ref<any[]>([]);
+async function loadRecommend() {
+  try { recommend.value = (await api.get<any>('/api/practice/recommend')).items; } catch (e: any) { error.value = e.message; }
+}
 const feedbackReason = ref('ambiguous');
 const feedbackSent = ref(false);
 async function sendFeedback() {

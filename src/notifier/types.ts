@@ -1,4 +1,4 @@
-export type NotificationKind = 'daily' | 'recheck' | 'reminder' | 'system';
+export type NotificationKind = 'daily' | 'recheck' | 'reminder' | 'system' | 'weekly';
 
 export interface NotificationMessage {
   userId: string;

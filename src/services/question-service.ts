@@ -33,8 +33,11 @@ export class QuestionService {
     return this.questions.get(id);
   }
 
-  list(filter: { status?: string; dimension?: string; type?: string; mustKnow?: boolean }): Question[] {
-    return this.questions.list(filter);
+  list(filter: { status?: string; dimension?: string; type?: string; mustKnow?: boolean; difficulty?: number; tag?: string }): Question[] {
+    let out = this.questions.list(filter);
+    if (filter.difficulty !== undefined) out = out.filter((q) => q.difficulty === filter.difficulty);
+    if (filter.tag !== undefined) out = out.filter((q) => q.tags.includes(filter.tag!));
+    return out;
   }
 
   update(id: string, patch: Record<string, unknown>, actor: string): ServiceResult<Question> {

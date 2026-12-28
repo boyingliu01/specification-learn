@@ -39,7 +39,7 @@ export class NotificationService {
   /** Build a validated notification message; throws on invalid link/shape. */
   validateMessage(msg: { userId: string; kind: NotificationKind; title: string; body: string; link?: string }): NotificationMessage {
     if (!msg.userId) throw new Error('user_id 必填');
-    if (!['daily', 'recheck', 'reminder', 'system'].includes(msg.kind)) throw new Error('kind 非法');
+    if (!['daily', 'recheck', 'reminder', 'system', 'weekly'].includes(msg.kind)) throw new Error('kind 非法');
     if (typeof msg.title !== 'string' || msg.title.length === 0 || msg.title.length > 120) throw new Error('title 长度应为 1-120');
     if (typeof msg.body !== 'string' || msg.body.length === 0 || msg.body.length > 2000) throw new Error('body 长度应为 1-2000');
     if (msg.link !== undefined) {
@@ -60,7 +60,7 @@ export class NotificationService {
    */
   async send(
     raw: { userId: string; kind: NotificationKind; title: string; body: string; link?: string },
-    opts: { actor?: string; audit?: boolean; skipPreference?: boolean } = {},
+    opts: { actor?: string; audit?: boolean; skipPreference?: boolean; businessDate?: string } = {},
   ): Promise<SendOutcome> {
     const { config, log, preferences, deleted, notifier } = this.deps;
     let message: NotificationMessage;
@@ -70,7 +70,7 @@ export class NotificationService {
       return { status: 'failed', error: (e as Error).message };
     }
     const now = config.clock.now();
-    const localDate = businessDateOf(now, config.timezone);
+    const localDate = opts.businessDate ?? businessDateOf(now, config.timezone);
     const createdAt = now.toISOString();
     const payload = { title: message.title, body: message.body, link: message.link };
 

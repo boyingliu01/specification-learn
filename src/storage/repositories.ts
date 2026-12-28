@@ -1039,3 +1039,38 @@ export class QuestionRevisionRepository {
     return r.v ?? 0;
   }
 }
+
+
+export interface ReportSubscriptionRecord {
+  userId: string;
+  frequency: 'weekly' | 'monthly';
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export class ReportSubscriptionRepository {
+  constructor(private readonly db: Db) {}
+
+  get(userId: string): ReportSubscriptionRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM report_subscription WHERE user_id = ?').get(userId) as any;
+    if (!r) return undefined;
+    return { userId: r.user_id, frequency: r.frequency, enabled: !!r.enabled, createdAt: r.created_at, updatedAt: r.updated_at };
+  }
+
+  upsert(rec: ReportSubscriptionRecord): void {
+    this.db.prepare(
+      'INSERT INTO report_subscription (user_id, frequency, enabled, created_at, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET frequency=excluded.frequency, enabled=excluded.enabled, updated_at=excluded.updated_at',
+    ).run(rec.userId, rec.frequency, rec.enabled ? 1 : 0, rec.createdAt, rec.updatedAt);
+  }
+
+  all(): ReportSubscriptionRecord[] {
+    return (this.db.prepare('SELECT * FROM report_subscription').all() as any[]).map((r) => ({
+      userId: r.user_id, frequency: r.frequency, enabled: !!r.enabled, createdAt: r.created_at, updatedAt: r.updated_at,
+    }));
+  }
+
+  deleteByUser(userId: string): void {
+    this.db.prepare('DELETE FROM report_subscription WHERE user_id = ?').run(userId);
+  }
+}
