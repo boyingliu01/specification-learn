@@ -24,13 +24,13 @@
       ".ts"
     ]
   },
-  "standing": 133,
+  "standing": 136,
   "entries": {
     "src/app.ts::claimNonce": 18,
     "src/auth/auth.ts::verifyGatewaySignature": 16,
     "src/config.ts::buildAuthConfig": 12,
     "src/config.ts::envConfig": 13,
-    "src/domain/question.ts::validateQuestionInput": 45,
+    "src/domain/question.ts::validateQuestionInput": 13,
     "src/domain/report.ts::(anonymous)@58": 12,
     "src/domain/report.ts::forgettingCurve": 12,
     "src/domain/report.ts::(anonymous)@136": 19,
