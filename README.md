@@ -75,6 +75,7 @@ npm run e2e               # Playwright 浏览器测试（需要 web 端已安装
 | `PUSH_TIME` | 每日默认推送时间（默认 `09:00`） |
 | `MAINTENANCE_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | 业务/审计保留天数（默认 365/180，带上下限校验） |
 | `DINGTALK_WEBHOOK` | 钉钉群机器人通知（不配用 LogNotifier） |
+| `DINGTALK_APP_KEY` / `DINGTALK_APP_SECRET` / `DINGTALK_ROBOT_CODE` | 钉钉内部应用机器人通知（可复用现有机器人；只做出站 1:1，需 `Robot.SingleChat.ReadWrite` 与通讯录查询权限；未配则回退 webhook/LogNotifier） |
 | `LLM_ENDPOINT` | 费曼 assist 的 LLM 端点（不配用启发式） |
 
 ## 部署

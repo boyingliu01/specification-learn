@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.1] - 2026-12-30
+
+### Added
+- 钉钉内部应用机器人通知（`DingTalkAppNotifier`）：复用现有内部应用凭据 + `DINGTALK_ROBOT_CODE`，通过 `v1.0/robot/oToMessages/batchSend` 发送 1:1 机器人消息；只做出站、不占用 Stream 入站连接，可与 其他机器人后端「已有机器人」等后端共用同一机器人；用户 unionId→staff userid 自动解析并缓存到 `users.dingtalk_userid`；带重试与错误分类
+- 环境变量 `DINGTALK_APP_KEY`/`DINGTALK_APP_SECRET`/`DINGTALK_ROBOT_CODE`（回退 `DINGTALK_CLIENT_ID/SECRET`）；通知优先级：内部应用机器人 > `DINGTALK_WEBHOOK` > LogNotifier
+- `users` 表增加 `dingtalk_userid` 列（幂等迁移）
+- 测试 `test/dingtalk-app.test.ts`（notifier 单测 + app 接线端到端）
+
+### Changed
+- `src/app.ts` 的 `preHandler` 拆分为小函数（isAuthFreePath/handleStaticPath/applySessionIdentity/gatewayAuthFailed/gatewayIdentityHeadersInvalid/assignGatewayIdentity），`envConfig` 拆出 `envSecrets/envScheduler/envPaths/envRetention/envBaseConfig`，CCN 保持在基线内
+- `.env.example`、README、`docs/03-部署与运维.md` 补充钉钉机器人复用说明
+
 ## [0.12.0] - 2026-12-29
 
 ### Added
