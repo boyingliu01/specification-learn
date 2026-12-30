@@ -846,6 +846,15 @@ export class UserRepository {
     this.db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE user_id = ?').run(status, at, userId);
   }
 
+  getDingtalkUserId(userId: string): string | undefined {
+    const r = this.db.prepare('SELECT dingtalk_userid FROM users WHERE user_id = ?').get(userId) as { dingtalk_userid?: string | null } | undefined;
+    return r?.dingtalk_userid ?? undefined;
+  }
+
+  setDingtalkUserId(userId: string, dingtalkUserId: string): void {
+    this.db.prepare('UPDATE users SET dingtalk_userid = ?, updated_at = ? WHERE user_id = ?').run(dingtalkUserId, new Date().toISOString(), userId);
+  }
+
   list(filter: { status?: string; role?: string; limit?: number; offset?: number } = {}): UserRecord[] {
     const where: string[] = [];
     const params: any[] = [];

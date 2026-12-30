@@ -192,7 +192,8 @@ export function migrate(db: Db): void {
       role TEXT NOT NULL DEFAULT 'learner',
       status TEXT NOT NULL DEFAULT 'active',
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      dingtalk_userid TEXT
     );
     CREATE TABLE IF NOT EXISTS learning_session (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -257,5 +258,9 @@ export function migrate(db: Db): void {
     if (!rcols.some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE question_revision ADD COLUMN parent_id TEXT');
     db.exec("UPDATE question_revision SET root_id = COALESCE(substr(question_id, 1, instr(question_id, '-v') - 1), question_id) WHERE root_id IS NULL");
     db.exec("UPDATE question_revision SET parent_id = root_id WHERE parent_id IS NULL");
+  } catch { /* ignore */ }
+  try {
+    const ucols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+    if (!ucols.some((c) => c.name === 'dingtalk_userid')) db.exec('ALTER TABLE users ADD COLUMN dingtalk_userid TEXT');
   } catch { /* ignore */ }
 }
