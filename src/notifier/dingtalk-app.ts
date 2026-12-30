@@ -1,5 +1,12 @@
 import type { NotificationMessage, SendResult } from './types.js';
 
+interface BatchSendBody {
+  code?: string;
+  message?: string;
+  invalidStaffIdList?: string[];
+  flowControlledUserIds?: string[];
+}
+
 export interface DingTalkAppOptions {
   appKey: string;
   appSecret: string;
@@ -173,16 +180,19 @@ export class DingTalkAppNotifier {
       const retryable = res.status >= 500 || res.status === 429;
       return { ok: false, error: `HTTP ${res.status}`, failureClass: 'definitely_failed', retryable };
     }
-    const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+    const body = (await res.json().catch(() => ({}))) as BatchSendBody;
     return this.interpretBodyCode(body);
   }
 
-  private interpretBodyCode(body: { code?: string; message?: string }): { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean } {
+  private interpretBodyCode(body: BatchSendBody): { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean } {
     if (this.isAuthFailureCode(body.code)) {
       return { ok: false, error: `code ${body.code}: ${body.message ?? ''}`, failureClass: 'definitely_failed', authFailure: true };
     }
     if (!this.isSuccessCode(body.code)) {
       return { ok: false, error: `code ${body.code}: ${body.message ?? ''}`, failureClass: 'definitely_failed', retryable: false };
+    }
+    if ((body.invalidStaffIdList?.length ?? 0) > 0 || (body.flowControlledUserIds?.length ?? 0) > 0) {
+      return { ok: false, error: 'batchSend: recipient rejected or rate limited', failureClass: 'definitely_failed', retryable: false };
     }
     return { ok: true };
   }

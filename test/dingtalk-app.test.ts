@@ -149,3 +149,16 @@ describe('DingTalkAppNotifier token single-flight and resolve retry', () => {
     expect(lookupCalls).toBe(2);
   });
 });
+
+describe('DingTalkAppNotifier recipient-level failure', () => {
+  it('treats a 2xx with invalidStaffIdList as failure (no silent drop)', async () => {
+    const fetchImpl = (async (url: string) => {
+      if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      if (url.includes('batchSend')) return jsonResponse({ code: '0', invalidStaffIdList: ['ding-uid'] });
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl, retries: 0 });
+    const r = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
+    expect(r.ok).toBe(false);
+  });
+});

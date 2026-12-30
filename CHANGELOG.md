@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.4] - 2026-12-30
+
+### Fixed
+- 钉钉内部应用机器人通知（走查补充）：HTTP 200 但 `invalidStaffIdList` / `flowControlledUserIds` 非空时判为失败，避免静默丢通知；测试补充
+
 ## [0.12.3] - 2026-12-30
 
 ### Fixed
