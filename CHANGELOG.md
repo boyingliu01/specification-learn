@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.3] - 2026-12-30
+
+### Fixed
+- 钉钉内部应用机器人通知（代码走查复核）：
+  - `getAccessToken` 增加并发 single-flight，避免多路并发重复 `gettoken` 造成 token 抖动；
+  - `resolveUserId`（getbyunionid）纳入同样的 token 失效刷新重试与 5xx/429/网络退避逻辑（原先只做单次请求）；
+  - 测试补充并发 token 去重与 getbyunionid 认证失效刷新
+
 ## [0.12.2] - 2026-12-30
 
 ### Fixed

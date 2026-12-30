@@ -110,3 +110,42 @@ describe('DingTalkAppNotifier retry/auth semantics', () => {
     expect(String(r.error)).not.toContain('super-secret-value');
   });
 });
+
+describe('DingTalkAppNotifier token single-flight and resolve retry', () => {
+  it('dedupes concurrent token fetches', async () => {
+    let tokenCalls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.includes('/gettoken')) {
+        tokenCalls += 1;
+        await new Promise((r) => setTimeout(r, 20));
+        return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      }
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl });
+    const tokens = await Promise.all([notifier.getAccessToken(), notifier.getAccessToken(), notifier.getAccessToken()]);
+    expect(tokens).toEqual(['tok', 'tok', 'tok']);
+    expect(tokenCalls).toBe(1);
+  });
+
+  it('refreshes token once when getbyunionid reports an auth error', async () => {
+    let tokenCalls = 0;
+    let lookupCalls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.includes('/gettoken')) {
+        tokenCalls += 1;
+        return jsonResponse({ errcode: 0, access_token: `tok-${tokenCalls}`, expires_in: 7200 });
+      }
+      if (url.includes('getbyunionid')) {
+        lookupCalls += 1;
+        if (lookupCalls === 1) return jsonResponse({ errcode: 40014, errmsg: 'invalid token' });
+        return jsonResponse({ errcode: 0, result: { userid: 'ding-uid' } });
+      }
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl, retries: 0 });
+    expect(await notifier.resolveUserId('union-1')).toBe('ding-uid');
+    expect(tokenCalls).toBe(2);
+    expect(lookupCalls).toBe(2);
+  });
+});

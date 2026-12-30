@@ -31,6 +31,7 @@ export class DingTalkAppNotifier {
   private readonly baseOapi: string;
   private readonly baseApi: string;
   private tokenCache: { token: string; expiresAt: number } | null = null;
+  private tokenPromise: Promise<string> | null = null;
 
   constructor(private readonly opts: DingTalkAppOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -53,6 +54,12 @@ export class DingTalkAppNotifier {
   async getAccessToken(): Promise<string> {
     const now = Date.now();
     if (this.tokenCache && this.tokenCache.expiresAt > now + 60_000) return this.tokenCache.token;
+    if (this.tokenPromise) return this.tokenPromise;
+    this.tokenPromise = this.fetchToken(now).finally(() => { this.tokenPromise = null; });
+    return this.tokenPromise;
+  }
+
+  private async fetchToken(now: number): Promise<string> {
     const url = `${this.baseOapi}/gettoken?appkey=${encodeURIComponent(this.opts.appKey)}&appsecret=${encodeURIComponent(this.opts.appSecret)}`;
     const res = await this.request(url, { method: 'GET' });
     if (!res.ok) throw new Error(`gettoken HTTP ${res.status}`);
@@ -65,16 +72,52 @@ export class DingTalkAppNotifier {
 
   /** Resolve our user id (DingTalk unionId) to the DingTalk staff userid needed for sending. */
   async resolveUserId(unionId: string): Promise<string | undefined> {
-    const token = await this.getAccessToken();
-    const res = await this.request(`${this.baseOapi}/topapi/v2/user/getbyunionid?access_token=${encodeURIComponent(token)}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ unionid: unionId }),
-    });
-    if (!res.ok) throw new Error(`getbyunionid HTTP ${res.status}`);
+    let authRetried = false;
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+      const outcome = await this.tryResolveUserId(unionId);
+      if (outcome.ok) return outcome.userId;
+      if (outcome.authFailure) {
+        this.tokenCache = null;
+        if (!authRetried) { authRetried = true; attempt -= 1; continue; }
+        throw new Error(outcome.error);
+      }
+      if (!outcome.retryable) throw new Error(outcome.error);
+      await this.delay(attempt);
+    }
+    throw new Error('getbyunionid: retries exhausted');
+  }
+
+  private async tryResolveUserId(unionId: string): Promise<
+    { ok: true; userId?: string } | { ok: false; error: string; authFailure?: boolean; retryable?: boolean }
+  > {
+    try {
+      const token = await this.getAccessToken();
+      const res = await this.request(`${this.baseOapi}/topapi/v2/user/getbyunionid?access_token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ unionid: unionId }),
+      });
+      return await this.interpretResolveResponse(res);
+    } catch (e) {
+      return { ok: false, error: (e as Error).message, retryable: true };
+    }
+  }
+
+  private async interpretResolveResponse(res: Response): Promise<
+    { ok: true; userId?: string } | { ok: false; error: string; authFailure?: boolean; retryable?: boolean }
+  > {
+    if (res.status === 401 || res.status === 403) return { ok: false, error: `getbyunionid HTTP ${res.status}`, authFailure: true };
+    if (!res.ok) return { ok: false, error: `getbyunionid HTTP ${res.status}`, retryable: res.status >= 500 || res.status === 429 };
     const body = (await res.json()) as { errcode?: number; errmsg?: string; result?: { userid?: string } };
-    if (body.errcode !== undefined && body.errcode !== 0) throw new Error(`getbyunionid errcode ${body.errcode}: ${body.errmsg ?? ''}`);
-    return body.result?.userid || undefined;
+    return this.interpretResolveBody(body);
+  }
+
+  private interpretResolveBody(body: { errcode?: number; errmsg?: string; result?: { userid?: string } }): 
+    { ok: true; userId?: string } | { ok: false; error: string; authFailure?: boolean; retryable?: boolean } {
+    if (body.errcode === undefined || body.errcode === 0) return { ok: true, userId: body.result?.userid || undefined };
+    const error = `getbyunionid errcode ${body.errcode}: ${body.errmsg ?? ''}`;
+    if (this.isAuthFailureCode(String(body.errcode))) return { ok: false, error, authFailure: true };
+    return { ok: false, error, retryable: false };
   }
 
   /** Send a 1:1 robot message to a DingTalk staff userid. */

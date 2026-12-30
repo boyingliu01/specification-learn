@@ -24,7 +24,7 @@
       ".ts"
     ]
   },
-  "standing": 139,
+  "standing": 140,
   "entries": {
     "src/app.ts::buildApp": 53,
     "src/auth/auth.ts::verifyGatewaySignature": 16,
