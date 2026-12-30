@@ -72,3 +72,41 @@ describe('app wiring for DingTalk app notifier', () => {
     db.close();
   });
 });
+
+describe('DingTalkAppNotifier retry/auth semantics', () => {
+  it('refreshes a stale token once after 401 and succeeds', async () => {
+    let tokenCalls = 0;
+    let sendCalls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.includes('/gettoken')) {
+        tokenCalls += 1;
+        return jsonResponse({ errcode: 0, access_token: `tok-${tokenCalls}`, expires_in: 7200 });
+      }
+      if (url.includes('batchSend')) {
+        sendCalls += 1;
+        if (sendCalls === 1) return jsonResponse({}, 401);
+        return jsonResponse({ code: '0' });
+      }
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl, retries: 0 });
+    const r = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
+    expect(r.ok).toBe(true);
+    expect(tokenCalls).toBe(2);
+    expect(sendCalls).toBe(2);
+  });
+
+  it('does not retry non-retryable 4xx and never leaks appSecret in errors', async () => {
+    let sendCalls = 0;
+    const fetchImpl = (async (url: string) => {
+      if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      if (url.includes('batchSend')) { sendCalls += 1; return jsonResponse({}, 400); }
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'super-secret-value', robotCode: 'rc', fetchImpl, retries: 2 });
+    const r = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
+    expect(r.ok).toBe(false);
+    expect(sendCalls).toBe(1);
+    expect(String(r.error)).not.toContain('super-secret-value');
+  });
+});

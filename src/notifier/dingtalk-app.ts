@@ -81,37 +81,78 @@ export class DingTalkAppNotifier {
   async sendToUser(dingTalkUserId: string, msg: NotificationMessage): Promise<SendResult> {
     let lastError: string | undefined;
     let failureClass: SendResult['failureClass'] = 'unknown';
+    let authRetried = false;
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
-      try {
-        const token = await this.getAccessToken();
-        const text = `### ${msg.title}\n\n${msg.body}${msg.link ? `\n\n${msg.link}` : ''}`;
-        const res = await this.request(`${this.baseApi}/v1.0/robot/oToMessages/batchSend`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
-          body: JSON.stringify({
-            robotCode: this.opts.robotCode,
-            userIds: [dingTalkUserId],
-            msgKey: 'sampleMarkdown',
-            msgParam: JSON.stringify({ title: msg.title, text }),
-          }),
-        });
-        if (!res.ok) {
-          lastError = `HTTP ${res.status}`;
-          failureClass = 'definitely_failed';
-          continue;
-        }
-        const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
-        if (body.code !== undefined && body.code !== '' && body.code !== '0') {
-          lastError = `code ${body.code}: ${body.message ?? ''}`;
-          failureClass = 'definitely_failed';
-          continue;
-        }
-        return { ok: true };
-      } catch (e) {
-        lastError = (e as Error).message;
-        failureClass = 'unknown';
+      const outcome = await this.trySendOnce(dingTalkUserId, msg);
+      if (outcome.ok) return { ok: true };
+      lastError = outcome.error;
+      failureClass = outcome.failureClass;
+      if (outcome.authFailure) {
+        this.tokenCache = null;
+        if (!authRetried) { authRetried = true; attempt -= 1; continue; }
+        return { ok: false, error: lastError, failureClass };
       }
+      if (!outcome.retryable) return { ok: false, error: lastError, failureClass };
+      await this.delay(attempt);
     }
     return { ok: false, error: lastError, failureClass };
+  }
+
+  private async trySendOnce(dingTalkUserId: string, msg: NotificationMessage): Promise<
+    { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean }
+  > {
+    try {
+      const token = await this.getAccessToken();
+      const text = `### ${msg.title}\n\n${msg.body}${msg.link ? `\n\n${msg.link}` : ''}`;
+      const res = await this.request(`${this.baseApi}/v1.0/robot/oToMessages/batchSend`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
+        body: JSON.stringify({
+          robotCode: this.opts.robotCode,
+          userIds: [dingTalkUserId],
+          msgKey: 'sampleMarkdown',
+          msgParam: JSON.stringify({ title: msg.title, text }),
+        }),
+      });
+      return await this.interpretSendResponse(res);
+    } catch (e) {
+      return { ok: false, error: (e as Error).message, failureClass: 'unknown', retryable: true };
+    }
+  }
+
+  private async interpretSendResponse(res: Response): Promise<
+    { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean }
+  > {
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, error: `HTTP ${res.status}`, failureClass: 'definitely_failed', authFailure: true };
+    }
+    if (!res.ok) {
+      const retryable = res.status >= 500 || res.status === 429;
+      return { ok: false, error: `HTTP ${res.status}`, failureClass: 'definitely_failed', retryable };
+    }
+    const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+    return this.interpretBodyCode(body);
+  }
+
+  private interpretBodyCode(body: { code?: string; message?: string }): { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean } {
+    if (this.isAuthFailureCode(body.code)) {
+      return { ok: false, error: `code ${body.code}: ${body.message ?? ''}`, failureClass: 'definitely_failed', authFailure: true };
+    }
+    if (!this.isSuccessCode(body.code)) {
+      return { ok: false, error: `code ${body.code}: ${body.message ?? ''}`, failureClass: 'definitely_failed', retryable: false };
+    }
+    return { ok: true };
+  }
+
+  private isSuccessCode(code: string | undefined): boolean {
+    return code === undefined || code === '' || code === '0';
+  }
+
+  private isAuthFailureCode(code: string | undefined): boolean {
+    return code === '40014' || code === 'InvalidAuthentication' || code === 'InvalidToken';
+  }
+
+  private async delay(attempt: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(2000, 200 * 2 ** attempt)));
   }
 }
