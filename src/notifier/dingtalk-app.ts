@@ -1,0 +1,117 @@
+import type { NotificationMessage, SendResult } from './types.js';
+
+export interface DingTalkAppOptions {
+  appKey: string;
+  appSecret: string;
+  robotCode: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  retries?: number;
+  baseOapi?: string;
+  baseApi?: string;
+}
+
+/**
+ * DingTalk internal-app robot notifier (outbound 1:1 messages).
+ *
+ * Reuses an existing DingTalk app's clientId/clientSecret + robotCode to send
+ * robot messages via `v1.0/robot/oToMessages/batchSend`. It does NOT open a
+ * Stream (WebSocket) connection: only one backend should own the inbound
+ * Stream for a bot; this notifier is outbound-only.
+ *
+ * The recipient is looked up from the user's unionId via
+ * `topapi/v2/user/getbyunionid` (requires the app's contacts permission) and
+ * the resolved DingTalk userid is cached by the caller.
+ */
+export class DingTalkAppNotifier {
+  readonly channel = 'dingtalk';
+  private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly retries: number;
+  private readonly baseOapi: string;
+  private readonly baseApi: string;
+  private tokenCache: { token: string; expiresAt: number } | null = null;
+
+  constructor(private readonly opts: DingTalkAppOptions) {
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.timeoutMs = opts.timeoutMs ?? 5000;
+    this.retries = opts.retries ?? 2;
+    this.baseOapi = opts.baseOapi ?? 'https://oapi.dingtalk.com';
+    this.baseApi = opts.baseApi ?? 'https://api.dingtalk.com';
+  }
+
+  private async request(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async getAccessToken(): Promise<string> {
+    const now = Date.now();
+    if (this.tokenCache && this.tokenCache.expiresAt > now + 60_000) return this.tokenCache.token;
+    const url = `${this.baseOapi}/gettoken?appkey=${encodeURIComponent(this.opts.appKey)}&appsecret=${encodeURIComponent(this.opts.appSecret)}`;
+    const res = await this.request(url, { method: 'GET' });
+    if (!res.ok) throw new Error(`gettoken HTTP ${res.status}`);
+    const body = (await res.json()) as { errcode?: number; errmsg?: string; access_token?: string; expires_in?: number };
+    if (body.errcode !== undefined && body.errcode !== 0) throw new Error(`gettoken errcode ${body.errcode}: ${body.errmsg ?? ''}`);
+    if (!body.access_token) throw new Error('gettoken: missing access_token');
+    this.tokenCache = { token: body.access_token, expiresAt: now + (body.expires_in ?? 7200) * 1000 };
+    return body.access_token;
+  }
+
+  /** Resolve our user id (DingTalk unionId) to the DingTalk staff userid needed for sending. */
+  async resolveUserId(unionId: string): Promise<string | undefined> {
+    const token = await this.getAccessToken();
+    const res = await this.request(`${this.baseOapi}/topapi/v2/user/getbyunionid?access_token=${encodeURIComponent(token)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ unionid: unionId }),
+    });
+    if (!res.ok) throw new Error(`getbyunionid HTTP ${res.status}`);
+    const body = (await res.json()) as { errcode?: number; errmsg?: string; result?: { userid?: string } };
+    if (body.errcode !== undefined && body.errcode !== 0) throw new Error(`getbyunionid errcode ${body.errcode}: ${body.errmsg ?? ''}`);
+    return body.result?.userid || undefined;
+  }
+
+  /** Send a 1:1 robot message to a DingTalk staff userid. */
+  async sendToUser(dingTalkUserId: string, msg: NotificationMessage): Promise<SendResult> {
+    let lastError: string | undefined;
+    let failureClass: SendResult['failureClass'] = 'unknown';
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+      try {
+        const token = await this.getAccessToken();
+        const text = `### ${msg.title}\n\n${msg.body}${msg.link ? `\n\n${msg.link}` : ''}`;
+        const res = await this.request(`${this.baseApi}/v1.0/robot/oToMessages/batchSend`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },
+          body: JSON.stringify({
+            robotCode: this.opts.robotCode,
+            userIds: [dingTalkUserId],
+            msgKey: 'sampleMarkdown',
+            msgParam: JSON.stringify({ title: msg.title, text }),
+          }),
+        });
+        if (!res.ok) {
+          lastError = `HTTP ${res.status}`;
+          failureClass = 'definitely_failed';
+          continue;
+        }
+        const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+        if (body.code !== undefined && body.code !== '' && body.code !== '0') {
+          lastError = `code ${body.code}: ${body.message ?? ''}`;
+          failureClass = 'definitely_failed';
+          continue;
+        }
+        return { ok: true };
+      } catch (e) {
+        lastError = (e as Error).message;
+        failureClass = 'unknown';
+      }
+    }
+    return { ok: false, error: lastError, failureClass };
+  }
+}

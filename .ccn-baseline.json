@@ -24,12 +24,11 @@
       ".ts"
     ]
   },
-  "standing": 137,
+  "standing": 139,
   "entries": {
-    "src/app.ts::claimNonce": 18,
+    "src/app.ts::buildApp": 53,
     "src/auth/auth.ts::verifyGatewaySignature": 16,
     "src/config.ts::buildAuthConfig": 12,
-    "src/config.ts::envConfig": 13,
     "src/domain/report.ts::(anonymous)@58": 12,
     "src/domain/report.ts::forgettingCurve": 12,
     "src/domain/report.ts::(anonymous)@136": 19,
@@ -83,9 +82,9 @@
     "src/storage/repositories.ts::insert@620": 24,
     "src/storage/repositories.ts::insert@759": 24,
     "src/storage/repositories.ts::insert@834": 24,
-    "src/storage/repositories.ts::insert@890": 24,
-    "src/storage/repositories.ts::insert@948": 24,
-    "src/storage/repositories.ts::upsert@1067": 13,
+    "src/storage/repositories.ts::insert@899": 24,
+    "src/storage/repositories.ts::insert@957": 24,
+    "src/storage/repositories.ts::upsert@1076": 13,
     "web/src/api.ts::request": 17,
     "web/src/api.ts::createApi": 21
   }

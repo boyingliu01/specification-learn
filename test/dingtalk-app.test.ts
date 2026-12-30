@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { DingTalkAppNotifier } from '../src/notifier/dingtalk-app.js';
+import { buildApp } from '../src/app.js';
+import { fixedClock } from '../src/config.js';
+import { createSignedHeaders } from '../src/auth/auth.js';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+describe('DingTalkAppNotifier', () => {
+  it('gets a token, resolves unionId → userid and sends a 1:1 robot message (token cached)', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      if (url.includes('/topapi/v2/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-uid' } });
+      if (url.includes('/v1.0/robot/oToMessages/batchSend')) return jsonResponse({ code: '0' });
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl });
+    expect(await notifier.resolveUserId('union-1')).toBe('ding-uid');
+    const result = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
+    expect(result.ok).toBe(true);
+    const sendCall = calls.find((c) => c.url.includes('batchSend'))!;
+    const payload = JSON.parse(String(sendCall.init!.body)) as Record<string, unknown>;
+    expect(payload.robotCode).toBe('rc');
+    expect(payload.userIds).toEqual(['ding-uid']);
+    expect(payload.msgKey).toBe('sampleMarkdown');
+    expect(JSON.parse(String(payload.msgParam)).title).toBe('T');
+    expect(calls.filter((c) => c.url.includes('/gettoken')).length).toBe(1);
+  });
+
+  it('fails cleanly on token errors and missing userid', async () => {
+    const fetchImpl = (async (url: string) => (url.includes('/gettoken') ? jsonResponse({ errcode: 40035, errmsg: 'bad' }) : jsonResponse({}, 404))) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl });
+    const result = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('app wiring for DingTalk app notifier', () => {
+  it('resolves and stores dingtalk userid then sends via robot', async () => {
+    const clock = fixedClock('2026-12-29T00:00:00.000Z');
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(url);
+      if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      if (url.includes('/topapi/v2/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-u1' } });
+      if (url.includes('/v1.0/robot/oToMessages/batchSend')) return jsonResponse({ code: '0' });
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const { app, db } = buildApp({
+      config: {
+        clock, dbPath: ':memory:', gatewaySecret: 'gw', auditSalt: 'a', tombstoneSalt: 't',
+        timezone: 'Asia/Shanghai', random: () => 0, bootstrapUsers: { admin: 'admin' },
+        dingtalk: { appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl, timeoutMs: 1000 },
+      },
+    });
+    db.prepare("INSERT INTO users (user_id, union_id, role, status, created_at, updated_at) VALUES ('u1','u1','learner','active','t','t')").run();
+    const body = { user_id: 'u1', kind: 'system', title: 'T', body: 'B' };
+    const headers = {
+      ...createSignedHeaders({ secret: 'gw', userId: 'admin', role: 'admin', method: 'POST', target: '/api/notifications/send', body: JSON.stringify(body), ts: clock.now().getTime() }),
+      'content-type': 'application/json',
+    };
+    const res = await app.inject({ method: 'POST', url: '/api/notifications/send', headers, payload: JSON.stringify(body) });
+    expect(res.statusCode).toBe(200);
+    const row = db.prepare('SELECT dingtalk_userid FROM users WHERE user_id = ?').get('u1') as { dingtalk_userid: string };
+    expect(row.dingtalk_userid).toBe('ding-u1');
+    expect(calls.some((u) => u.includes('batchSend'))).toBe(true);
+    await app.close();
+    db.close();
+  });
+});

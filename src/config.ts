@@ -39,7 +39,15 @@ export interface AppConfig {
   feynman: { reviewSampleRate: number; maxPerQuestionPerDay: number; minChars: number; maxChars: number };
   scheduler: { dailyTime: string; leaseSeconds: number; retryLimit: number; weeklyLimitDefault: number };
   recheck: { defaultMonths: number; defaultRatio: number; drawWindowDays: number; maxDrawsPerMonth: number };
-  dingtalk: { webhook?: string; fetchImpl?: typeof fetch; timeoutMs: number };
+  dingtalk: {
+    webhook?: string;
+    fetchImpl?: typeof fetch;
+    timeoutMs: number;
+    /** Internal-app robot credentials (reuses the OAuth app; outbound robot messages). */
+    appKey?: string;
+    appSecret?: string;
+    robotCode?: string;
+  };
   /** Bootstrap users (userId → role) used when no users row exists; env BOOTSTRAP_USERS "uid:role,...". */
   bootstrapUsers: Record<string, string>;
   llmEndpoint?: string;
@@ -163,40 +171,64 @@ export function buildAuthConfig(env: NodeJS.ProcessEnv): AuthConfig {
   };
 }
 
+function dingtalkAppEnv(env: NodeJS.ProcessEnv): { appKey?: string; appSecret?: string; robotCode?: string } {
+  return {
+    appKey: env.DINGTALK_APP_KEY || env.DINGTALK_CLIENT_ID,
+    appSecret: env.DINGTALK_APP_SECRET || env.DINGTALK_CLIENT_SECRET,
+    robotCode: env.DINGTALK_ROBOT_CODE,
+  };
+}
+
+function envSecrets(env: NodeJS.ProcessEnv, allowInsecure: boolean): { auditSalt: string; tombstoneSalt: string } {
+  return {
+    auditSalt: env.AUDIT_SALT ?? (allowInsecure ? 'test-audit-salt' : 'dev-audit-salt'),
+    tombstoneSalt: env.TOMBSTONE_SALT ?? (allowInsecure ? 'test-tombstone-salt' : 'dev-tombstone-salt'),
+  };
+}
+
+function envScheduler(env: NodeJS.ProcessEnv): AppConfig['scheduler'] {
+  return { ...DEFAULT_SCHEDULER, dailyTime: env.PUSH_TIME ?? DEFAULT_SCHEDULER.dailyTime };
+}
+
+function envPaths(env: NodeJS.ProcessEnv): { dbPath: string; staticDir: string } {
+  return { dbPath: env.DB_PATH ?? './learn.db', staticDir: env.WEB_DIR ?? './web/dist' };
+}
+
+function envRetention(env: NodeJS.ProcessEnv): { maintenanceRetentionDays: number; auditRetentionDays: number } {
+  return {
+    maintenanceRetentionDays: parseBoundedDays('MAINTENANCE_RETENTION_DAYS', env.MAINTENANCE_RETENTION_DAYS, 365, 90, 3650),
+    auditRetentionDays: parseBoundedDays('AUDIT_RETENTION_DAYS', env.AUDIT_RETENTION_DAYS, 180, 180, 3650),
+  };
+}
+
+function envBaseConfig(env: NodeJS.ProcessEnv, timezone: string, allowInsecure: boolean): AppConfig {
+  return {
+    clock: { now: () => new Date() },
+    gatewaySecret: env.GATEWAY_SECRET,
+    retentionDays: Number(env.RETENTION_DAYS ?? 365),
+    timezone,
+    ...envSecrets(env, allowInsecure),
+    random: Math.random,
+    feynman: DEFAULT_FEYNMAN,
+    scheduler: envScheduler(env),
+    recheck: DEFAULT_RECHECK,
+    dingtalk: { webhook: env.DINGTALK_WEBHOOK, timeoutMs: 5000, ...dingtalkAppEnv(env) },
+    bootstrapUsers: parseBootstrapUsers(env.BOOTSTRAP_USERS),
+    llmEndpoint: env.LLM_ENDPOINT,
+    llmFetch: undefined,
+    dingtalkOauthEnabled: env.DINGTALK_OAUTH_ENABLED === '1',
+    ...envPaths(env),
+    ...envRetention(env),
+    auth: buildAuthConfig(env),
+    limits: DEFAULT_LIMITS,
+  };
+}
+
 export function envConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const tz = overrides.timezone ?? process.env.APP_TIMEZONE ?? 'Asia/Shanghai';
   validateTimezone(tz);
-  // Builders may construct config without env secrets (tests inject salts through overrides).
-  // Production startup enforces real salts via requireSecrets() in server.ts.
   const allowInsecure = process.env.ALLOW_INSECURE_SALT === '1';
-  const secrets = {
-    auditSalt: overrides.auditSalt ?? process.env.AUDIT_SALT ?? (allowInsecure ? 'test-audit-salt' : 'dev-audit-salt'),
-    tombstoneSalt: overrides.tombstoneSalt ?? process.env.TOMBSTONE_SALT ?? (allowInsecure ? 'test-tombstone-salt' : 'dev-tombstone-salt'),
-  };
-  return {
-    clock: { now: () => new Date() },
-    dbPath: process.env.DB_PATH ?? './learn.db',
-    gatewaySecret: process.env.GATEWAY_SECRET,
-    retentionDays: Number(process.env.RETENTION_DAYS ?? 365),
-    timezone: tz,
-    auditSalt: secrets.auditSalt,
-    tombstoneSalt: secrets.tombstoneSalt,
-    random: Math.random,
-    feynman: DEFAULT_FEYNMAN,
-    scheduler: { ...DEFAULT_SCHEDULER, dailyTime: process.env.PUSH_TIME ?? DEFAULT_SCHEDULER.dailyTime },
-    recheck: DEFAULT_RECHECK,
-    dingtalk: { webhook: process.env.DINGTALK_WEBHOOK, timeoutMs: 5000 },
-    bootstrapUsers: parseBootstrapUsers(process.env.BOOTSTRAP_USERS),
-    llmEndpoint: process.env.LLM_ENDPOINT,
-    llmFetch: undefined,
-    dingtalkOauthEnabled: process.env.DINGTALK_OAUTH_ENABLED === '1',
-    staticDir: process.env.WEB_DIR ?? './web/dist',
-    maintenanceRetentionDays: parseBoundedDays('MAINTENANCE_RETENTION_DAYS', process.env.MAINTENANCE_RETENTION_DAYS, 365, 90, 3650),
-    auditRetentionDays: parseBoundedDays('AUDIT_RETENTION_DAYS', process.env.AUDIT_RETENTION_DAYS, 180, 180, 3650),
-    auth: buildAuthConfig(process.env),
-    limits: DEFAULT_LIMITS,
-    ...overrides,
-  };
+  return { ...envBaseConfig(process.env, tz, allowInsecure), ...overrides };
 }
 
 /** Deterministic test clock. */

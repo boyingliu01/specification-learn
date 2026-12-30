@@ -1,4 +1,4 @@
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { envConfig, type AppConfig } from './config.js';
 import { APP_VERSION } from './version.js';
 import { parseCookies, verifySession, SESSION_COOKIE } from './auth/session.js';
@@ -29,6 +29,7 @@ import { HeuristicReviewer, LlmReviewer } from './services/feynman-reviewer.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
+import { DingTalkAppNotifier } from './notifier/dingtalk-app.js';
 import type { Notifier } from './notifier/types.js';
 import { verifyGatewaySignature, type Identity, type Role } from './auth/auth.js';
 import { hmacUser } from './crypto.js';
@@ -89,9 +90,32 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     ? new LlmReviewer(config, new HeuristicReviewer())
     : new HeuristicReviewer();
 
-  const notifier: Notifier = config.dingtalk.webhook
-    ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
-    : new LogNotifier();
+  const dingTalkApp = config.dingtalk.robotCode && config.dingtalk.appKey && config.dingtalk.appSecret
+    ? new DingTalkAppNotifier({
+        appKey: config.dingtalk.appKey, appSecret: config.dingtalk.appSecret, robotCode: config.dingtalk.robotCode,
+        fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs,
+      })
+    : null;
+  const notifier: Notifier = dingTalkApp
+    ? {
+        channel: 'dingtalk',
+        send: async (msg) => {
+          try {
+            let dingUserId = userRepo.getDingtalkUserId(msg.userId);
+            if (!dingUserId) {
+              dingUserId = await dingTalkApp.resolveUserId(msg.userId);
+              if (dingUserId) userRepo.setDingtalkUserId(msg.userId, dingUserId);
+            }
+            if (!dingUserId) return { ok: false, error: 'DingTalk userid not found', failureClass: 'definitely_failed' };
+            return await dingTalkApp.sendToUser(dingUserId, msg);
+          } catch (e) {
+            return { ok: false, error: (e as Error).message, failureClass: 'unknown' };
+          }
+        },
+      }
+    : config.dingtalk.webhook
+      ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
+      : new LogNotifier();
 
   const questionService = new QuestionService(questions, audit, config.clock);
   const practiceService = new PracticeService({
@@ -124,70 +148,100 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return Readable.from([request.rawBody]);
   });
 
-  app.addHook('preHandler', async (request, reply) => {
-    const raw = request.raw;
-    const target = canonicalTarget(raw.url ?? request.url);
-    const method = request.method;
-    const pathOnly = target.split('?')[0] ?? '';
-    if (PUBLIC_ROUTES.has(`${method} ${pathOnly}`)) return;
-    if (pathOnly === '/auth' || pathOnly.startsWith('/auth/')) return;
-    // v7 static hosting: GET / and GET /assets/* are public (the SPA shell and its assets);
-    // non-GET on those paths is 405 before the gateway signature check (static surface only).
-    if (pathOnly === '/' || pathOnly.startsWith('/assets/')) {
-      if (method !== 'GET' && method !== 'HEAD') return reply.code(405).send({ error: 'method_not_allowed' });
-      request.identity = { userId: 'anonymous', role: 'learner' };
-      return;
+  function isAuthFreePath(method: string, pathOnly: string): boolean {
+    if (PUBLIC_ROUTES.has(`${method} ${pathOnly}`)) return true;
+    if (pathOnly === '/auth' || pathOnly.startsWith('/auth/')) return true;
+    return false;
+  }
+
+  function handleStaticPath(request: FastifyRequest, reply: FastifyReply, method: string, pathOnly: string): boolean {
+    if (!(pathOnly === '/' || pathOnly.startsWith('/assets/'))) return false;
+    if (method !== 'GET' && method !== 'HEAD') {
+      reply.code(405).send({ error: 'method_not_allowed' });
+      return true;
     }
-    if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
-    const now = config.clock.now();
-    // Embedded browser auth: a valid session cookie identifies the user without gateway headers.
+    request.identity = { userId: 'anonymous', role: 'learner' };
+    return true;
+  }
+
+  function applySessionIdentity(request: FastifyRequest, reply: FastifyReply, now: Date): boolean {
     const sessionUid = sessionUserIdFromCookie(request.headers.cookie, config, now);
-    if (sessionUid) {
-      const eff = userService.effectiveRole(sessionUid, 'admin');
-      if (!eff.ok) return reply.code(eff.status).send({ error: eff.error });
-      request.identity = { userId: sessionUid, role: eff.role as Role };
-      return;
+    if (!sessionUid) return false;
+    const eff = userService.effectiveRole(sessionUid, 'admin');
+    if (!eff.ok) {
+      reply.code(eff.status).send({ error: eff.error });
+      return true;
     }
-    const sigHeader = request.headers['x-gateway-sig'];
-    const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
-    const uid = request.headers['x-user-id'];
-    const role = request.headers['x-role'];
-    const body = request.rawBody ?? '';
-    // v7 fail-closed: without a gateway secret, every non-public route requires a signature
-    // that cannot be produced — deny with 401 instead of trusting client-asserted headers.
+    request.identity = { userId: sessionUid, role: eff.role as Role };
+    return true;
+  }
+
+  function headerValue(value: string | string[] | undefined): string | undefined {
+    return Array.isArray(value) ? value[0] : value;
+  }
+
+  function gatewayAuthFailed(request: FastifyRequest, reply: FastifyReply, method: string, target: string, now: Date): boolean {
     if (!config.gatewaySecret) {
-      return reply.code(401).send({ error: '未配置网关签名密钥（GATEWAY_SECRET），无法认证' });
+      reply.code(401).send({ error: '未配置网关签名密钥（GATEWAY_SECRET），无法认证' });
+      return true;
     }
-    if (config.gatewaySecret) {
-      const check = verifyGatewaySignature({
-        header: sig, method, target,
-        userId: Array.isArray(uid) ? uid[0] : uid, role: Array.isArray(role) ? role[0] : role,
-        body, secret: config.gatewaySecret, previousSecret: process.env.GATEWAY_SECRET_PREV, now,
-        claimNonce: (nonce, exp) => nonces.claim(nonce, exp),
-      });
-      if (!check.ok) return reply.code(401).send({ error: '未认证', reason: check.reason });
+    const check = verifyGatewaySignature({
+      header: headerValue(request.headers['x-gateway-sig']),
+      method, target,
+      userId: headerValue(request.headers['x-user-id']),
+      role: headerValue(request.headers['x-role']),
+      body: request.rawBody ?? '',
+      secret: config.gatewaySecret, previousSecret: process.env.GATEWAY_SECRET_PREV, now,
+      claimNonce: (nonce, exp) => nonces.claim(nonce, exp),
+    });
+    if (!check.ok) {
+      reply.code(401).send({ error: '未认证', reason: check.reason });
+      return true;
     }
-    const userId = Array.isArray(uid) ? uid[0] : uid;
-    const roleVal = Array.isArray(role) ? role[0] : role;
+    return false;
+  }
+
+  function gatewayIdentityHeadersInvalid(reply: FastifyReply, userId: string | undefined, roleVal: string | undefined): boolean {
     if (!userId || (roleVal !== 'learner' && roleVal !== 'editor' && roleVal !== 'admin')) {
-      return reply.code(401).send({ error: '缺少或非法的身份头' });
+      reply.code(401).send({ error: '缺少或非法的身份头' });
+      return true;
     }
-    if (config.gatewaySecret && !sig) return reply.code(401).send({ error: '请求必须携带网关签名' });
+    return false;
+  }
+
+  function assignGatewayIdentity(request: FastifyRequest, reply: FastifyReply, method: string, target: string, userId: string, roleVal: string): void {
     const pathName = target.split('?')[0] ?? '';
     const selfPrefix = `/api/users/${encodeURIComponent(userId)}/`;
     const isSelfDeleteData = method === 'DELETE' && pathName === `${selfPrefix}data`;
     const isSelfReadData = method === 'GET' && (pathName.startsWith(selfPrefix) || pathName === '/api/practice/today');
-    const eff = userService.effectiveRole(userId, roleVal as string);
-    if (!eff.ok) {
-      if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {
-        request.identity = { userId, role: 'learner' };
-      } else {
-        return reply.code(eff.status).send({ error: eff.error });
-      }
-    } else {
+    const eff = userService.effectiveRole(userId, roleVal);
+    if (eff.ok) {
       request.identity = { userId, role: eff.role as Role };
+      return;
     }
-  });
+    if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {
+      request.identity = { userId, role: 'learner' };
+      return;
+    }
+    reply.code(eff.status).send({ error: eff.error });
+  }
+
+  async function preHandler(request: FastifyRequest, reply: FastifyReply) {
+    const target = canonicalTarget(request.raw.url ?? request.url);
+    const method = request.method;
+    const pathOnly = target.split('?')[0] ?? '';
+    if (isAuthFreePath(method, pathOnly)) return;
+    if (handleStaticPath(request, reply, method, pathOnly)) return;
+    if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
+    const now = config.clock.now();
+    if (applySessionIdentity(request, reply, now)) return;
+    if (gatewayAuthFailed(request, reply, method, target, now)) return;
+    const userId = headerValue(request.headers['x-user-id']);
+    const roleVal = headerValue(request.headers['x-role']);
+    if (gatewayIdentityHeadersInvalid(reply, userId, roleVal)) return;
+    assignGatewayIdentity(request, reply, method, target, userId!, roleVal!);
+  }
+  app.addHook('preHandler', preHandler);
 
   app.get('/api/health', async (_request, reply) => {
     const counts = (() => {
