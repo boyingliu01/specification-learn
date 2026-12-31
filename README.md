@@ -26,7 +26,7 @@ src/                后端（app.ts 路由、services/、domain/、storage/、sc
 web/                前端 SPA（Vue 3 + Vite + TS，手写 hash 路由）+ Playwright e2e
 test/               后端 vitest 测试
 scripts/            种子数据、YAML→JSON、set-role、备份/恢复、CCN 基线工具
-docs/               方案/题库/部署指南、ADR、各版本设计文档
+docs/               题库/部署指南与 ADR
 .github/workflows/  CI（后端 + 前端 + e2e）
 ```
 
@@ -106,12 +106,10 @@ node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
 
 ## 文档
 
-- [docs/01-项目方案.md](docs/01-项目方案.md) — 方案总览
 - [docs/02-题库生产与样例.md](docs/02-题库生产与样例.md) — 题库生产指南（YAML 样例）
 - [docs/03-部署与运维.md](docs/03-部署与运维.md) — 部署、钉钉 OAuth 配置、备份恢复、监控排障
 - [CONTEXT.md](CONTEXT.md) — 领域词汇与设计原则
 - ADR：[0001](docs/adr/0001-backend-node-fastify-sqlite.md) · [0002](docs/adr/0002-v2-push-scheduler-and-privacy.md) · [0003](docs/adr/0003-v3-reports-and-privacy-contract.md)
-- 设计文档（`docs/plans/`）：v1–v11 各版本设计；v0.12 为上线硬化（认证/管理界面/调度/e2e/部署）
 - [CHANGELOG.md](CHANGELOG.md)
 
 ## 质量与门禁

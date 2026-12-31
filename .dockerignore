@@ -7,7 +7,6 @@ coverage
 .worktrees
 .xp-gate
 .sprint-state
-.sprint-history
 backups
 *.db
 *.db-shm

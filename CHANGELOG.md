@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.5] - 2026-12-31
+
+### Changed
+- 为公开仓库做准备：将内部方案/设计/sprint 复盘文档移出到私有资料仓，并重写公开 git 历史以去除这些文件与内部项目名称引用
+- 文档脱敏：`.env.example`、`docs/03-部署与运维.md`、README、CHANGELOG 中的内部项目名改为通用表述；ADR/CONTEXT/docs/02 中指向已移出方案文档的引用改写
+- 新增 MIT `LICENSE`；`.gitignore` 忽略本地门禁证据文件
+
 ## [0.12.4] - 2026-12-30
 
 ### Fixed
@@ -26,7 +33,7 @@
 ## [0.12.1] - 2026-12-30
 
 ### Added
-- 钉钉内部应用机器人通知（`DingTalkAppNotifier`）：复用现有内部应用凭据 + `DINGTALK_ROBOT_CODE`，通过 `v1.0/robot/oToMessages/batchSend` 发送 1:1 机器人消息；只做出站、不占用 Stream 入站连接，可与 其他机器人后端「已有机器人」等后端共用同一机器人；用户 unionId→staff userid 自动解析并缓存到 `users.dingtalk_userid`；带重试与错误分类
+- 钉钉内部应用机器人通知（`DingTalkAppNotifier`）：复用现有内部应用凭据 + `DINGTALK_ROBOT_CODE`，通过 `v1.0/robot/oToMessages/batchSend` 发送 1:1 机器人消息；只做出站、不占用 Stream 入站连接，可与已占用入站 Stream 的其他后端共用同一机器人；用户 unionId→staff userid 自动解析并缓存到 `users.dingtalk_userid`；带重试与错误分类
 - 环境变量 `DINGTALK_APP_KEY`/`DINGTALK_APP_SECRET`/`DINGTALK_ROBOT_CODE`（回退 `DINGTALK_CLIENT_ID/SECRET`）；通知优先级：内部应用机器人 > `DINGTALK_WEBHOOK` > LogNotifier
 - `users` 表增加 `dingtalk_userid` 列（幂等迁移）
 - 测试 `test/dingtalk-app.test.ts`（notifier 单测 + app 接线端到端）

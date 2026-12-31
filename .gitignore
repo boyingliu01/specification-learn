@@ -16,3 +16,5 @@ web/node_modules/
 web/test-results/
 web/playwright-report/
 .audit-log.jsonl
+.code-walkthrough-result.json
+.ui-gate-result.json
