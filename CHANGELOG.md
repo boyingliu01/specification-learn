@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.6] - 2027-01-01
+
+### Fixed
+- CI Web job：`web/` 缺少 `@types/node` devDependency，干净安装后 `tsc --noEmit` 报 `Cannot find type definition file for 'node'`；补齐依赖并更新 `web/package-lock.json`
+- 前台验证：Backend 与 E2E job 在公开仓 runner 已成功，Web job 修复后重跑
+
 ## [0.12.5] - 2026-12-31
 
 ### Changed
