@@ -8,7 +8,8 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "vue": "^3.5.13"
@@ -17,10 +18,11 @@
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@vitejs/plugin-vue": "^5.2.4",
-    "jsdom": "^25.0.1",
+    "@vitest/coverage-v8": "^4.1.12",
+    "jsdom": "^31.3.0",
     "typescript": "^5.9.3",
     "vite": "^6.0.7",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "esbuild@0.25.12": true

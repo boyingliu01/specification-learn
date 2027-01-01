@@ -1,0 +1,50 @@
+# Layer boundaries for specification-learn (enforced by xp-gate Gate 6 layer checker).
+layers:
+  config:
+    patterns: ["src/config.ts", "src/crypto.ts", "src/version.ts"]
+    allowedImports: ["config"]
+    description: "Shared configuration, crypto helpers and version lookup."
+  domain:
+    patterns: ["src/domain/**"]
+    allowedImports: ["domain"]
+    description: "Pure domain types, grading and SM-2/stats/report calculations."
+  storage:
+    patterns: ["src/storage/**"]
+    allowedImports: ["domain", "storage"]
+    description: "SQLite schema and repositories."
+  auth:
+    patterns: ["src/auth/**"]
+    allowedImports: ["config", "auth"]
+    description: "Gateway signature verification, session cookies and DingTalk OAuth."
+  http:
+    patterns: ["src/http/**"]
+    allowedImports: ["config", "http", "storage"]
+    description: "HTTP helpers: idempotency, links, static hosting."
+  notifier:
+    patterns: ["src/notifier/**"]
+    allowedImports: ["config", "domain", "notifier"]
+    description: "Notification channels and message templates."
+  services:
+    patterns: ["src/services/**"]
+    allowedImports: ["config", "domain", "http", "notifier", "services", "storage"]
+    description: "Application services orchestrating domain and storage."
+  seed:
+    patterns: ["src/seed.ts"]
+    allowedImports: ["seed", "services"]
+    description: "Built-in demonstration seed questions."
+  scheduler:
+    patterns: ["src/scheduler/**"]
+    allowedImports: ["config", "notifier", "scheduler", "services", "storage"]
+    description: "In-process scheduler loop and task execution."
+  routes:
+    patterns: ["src/routes/**"]
+    allowedImports: ["auth", "config", "domain", "http", "notifier", "routes", "scheduler", "seed", "services", "storage"]
+    description: "Fastify route modules."
+  app:
+    patterns: ["src/app.ts"]
+    allowedImports: ["app", "auth", "config", "domain", "http", "notifier", "routes", "scheduler", "seed", "services", "storage"]
+    description: "Application composition and preHandler authentication."
+  server:
+    patterns: ["src/server.ts"]
+    allowedImports: ["app", "config", "scheduler", "server"]
+    description: "Process entrypoint."

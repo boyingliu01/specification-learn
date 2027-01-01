@@ -1,8 +1,9 @@
 <template>
   <div class="layout">
+    <a class="skip-link" href="#main">跳到主要内容</a>
     <header class="topbar">
       <span class="brand">规范学习助手</span>
-      <nav v-if="identity">
+      <nav v-if="identity" aria-label="主导航">
         <a href="#/practice">每日一练</a>
         <a href="#/learn">学习页</a>
         <a href="#/feynman">费曼复述</a>
@@ -12,8 +13,8 @@
       <span class="who" v-if="identity">{{ identity.user_id }} · {{ identity.role }} <a href="/auth/logout">退出</a></span>
       <span class="who" v-else-if="ready"><a href="#/login">登录</a></span>
     </header>
-    <main>
-      <div v-if="!ready" class="card">加载中…</div>
+    <main id="main" tabindex="-1">
+      <div v-if="!ready" class="card" role="status" aria-live="polite">加载中…</div>
       <component v-else :is="page" :params="route.params" @nav="onNav" />
     </main>
   </div>
@@ -87,4 +88,18 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; v
 .bar > i { display: block; height: 100%; background: #2563eb; }
 .err { color: #dc2626; }
 .ok { color: #16a34a; }
+.skip-link { position: absolute; left: -9999px; top: 0; background: #fff; color: #1f2937; padding: 8px 12px; z-index: 10; }
+.skip-link:focus { left: 8px; top: 8px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (max-width: 720px) {
+  .topbar { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .topbar nav { order: 3; width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+  .topbar nav a { margin-right: 0; }
+  .who { margin-left: 0; font-size: 12px; }
+  main { padding: 12px; }
+  .card { padding: 12px; }
+  .row { gap: 8px; }
+  input, select, textarea { max-width: 100%; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+}
 </style>

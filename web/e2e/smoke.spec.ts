@@ -60,3 +60,62 @@ test('learner: answer today\'s question and see progress on the learning page', 
   await page.goto('/#/learn');
   await expect(page.getByText('我的学习')).toBeVisible();
 });
+
+test('admin: maintenance page previews cleanup and triggers the scheduler', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  await page.goto('/#/admin/maintenance');
+  await expect(page.getByRole('heading', { name: '运维 / 数据清理' })).toBeVisible();
+  await page.getByRole('button', { name: '预览（dry run）' }).click();
+  await expect(page.locator('pre').first()).toBeVisible();
+  await page.getByRole('button', { name: 'daily', exact: true }).click();
+  await expect(page.locator('pre').nth(1)).toBeVisible();
+  await expect(page.locator('pre').nth(1)).toContainText('daily');
+});
+
+test('learner: opens a recheck task created by admin', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-recheck', type: 'single', dimension: '发布流程', difficulty: 1,
+      prompt: 'E2E 抽考题：发布前需要评审吗？',
+      options: ['需要', '不需要'], answer: '需要',
+      explanation: '发布前需要评审', source: 'E2E 规范 §3', tags: ['e2e'], must_know: false,
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-recheck/publish', { data: {} })).status()).toBe(200);
+  const task = await page.request.post('/api/recheck', { data: { user_id: 'alice', question_ids: ['e2e-q-recheck'] } });
+  expect(task.status()).toBe(201);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/learn');
+  await expect(page.getByRole('heading', { name: '我的抽考' })).toBeVisible();
+  await page.getByRole('link', { name: '去作答' }).first().click();
+  await expect(page.getByRole('heading', { name: '规范抽考' })).toBeVisible();
+  await expect(page.getByText('E2E 抽考题：发布前需要评审吗？')).toBeVisible();
+  await expect(page.getByRole('radio', { name: '需要', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '提交抽考' })).toBeVisible();
+});
+
+test('learner: submits a Feynman retelling', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-feynman', type: 'feynman', dimension: '数据安全', difficulty: 2,
+      prompt: 'E2E 费曼题：请用自己的话解释生产凭据管理要求',
+      answer: '凭据不得通过即时通讯传播，应使用受控的密钥管理',
+      explanation: '凭据管理要求', source: 'E2E 规范 §4', tags: ['e2e'], must_know: false,
+      rubric: ['不得通过即时通讯传播', '使用受控的密钥管理'],
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-feynman/publish', { data: {} })).status()).toBe(200);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/feynman');
+  await expect(page.getByRole('heading', { name: '费曼复述' })).toBeVisible();
+  await page.getByPlaceholder('题号（feynman 题）').fill('e2e-q-feynman');
+  await page.getByPlaceholder('用你自己的话复述（20–2000 字）').fill('这是一段超过二十个字的费曼复述内容，用来验证提交流程是否正常工作。');
+  await page.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(page.getByText(/已提交（#\d+）/)).toBeVisible();
+});

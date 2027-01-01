@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.7] - 2027-01-02
+
+### Changed
+- 开发依赖升级：根与 web 的 `vitest`/`@vitest/coverage-v8` 升级到 4.1.12，web `jsdom` 升级到 31.3.0，`npm audit`（含开发依赖）0 漏洞
+- 覆盖率配置：根 `vitest.config.ts` 增加 `json`/`json-summary` reporter；web 增加 `coverage` 脚本与 v8 覆盖率阈值（语句 80/分支 60/函数 75/行 80），并补充 api/router/format 单测
+- CI 增强：新增 Security & Supply Chain job（`npm audit --omit=dev`、gitleaks 全历史、checkov）、Docker build + 容器冒烟 job；Backend 增加 jscpd 重复代码与 CCN 棘轮检查；Web 增加覆盖率检查
+- UI 可访问性/响应式：`App.vue` 增加跳过导航链接、`nav` aria-label、`main#main`、`focus-visible` 样式与 ≤720px 响应式布局（表格横向滚动、导航换行等）
+- 浏览器 e2e 从 3 条扩展到 6 条：新增管理员维护页（清理预览+调度触发）、学习者打开抽考任务、费曼复述提交流程
+- 新增 `architecture.yaml`（12 层边界）并移除 `.architecture-skip`，Gate 6 现在实际执行层边界检查
+
+### Fixed
+- 开发依赖审计告警（vitest/tinypool critical、jsdom/parse5 high）全部消除
+- web 覆盖率门槛由 0 提升到 97% 语句 / 90% 分支（覆盖逻辑模块）
+
 ## [0.12.6] - 2027-01-01
 
 ### Fixed

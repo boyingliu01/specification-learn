@@ -118,14 +118,14 @@ node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
 
 - `npm run verify` 全绿（typecheck、typecheck:web、lint、coverage 阈值、test:web、build、build:web）。
 - Git hooks（xp-gate）：pre-commit 跑 Gate 0–13（在非保护分支提交时免版本门禁）；CCN 基线 `.ccn-baseline.json` 用 `scripts/ccn-report.cjs --write-baseline` 刷新。
-- CI：`.github/workflows/ci.yml`（后端、前端、e2e）；需仓库 Actions 已启用且有可用额度。
+- CI：`.github/workflows/ci.yml`（后端 typecheck/lint/覆盖率/构建、前端 typecheck/测试/覆盖率/构建、Playwright e2e、安全供应链（生产依赖 audit + gitleaks 全历史 + checkov）、重复代码 jscpd、CCN 棘轮、Docker 构建与容器冒烟）。
 - E2E：`npm run e2e`（Playwright，使用开发登录 + 真实构建产物 + 真实服务进程）。
 
 ## 已知限制 / 路线
 
 - 月报订阅（`monthly`）可保存但暂不投递（周报已实现）。
 - 真实规范题库需由组织导入（支持 JSON 批量导入 / YAML→JSON 脚本）；内置种子为演示题。
-- 无外置 archlint 配置（`.architecture-skip` 说明层边界靠评审）。
+- 架构层边界由 `architecture.yaml` 声明并由 xp-gate Gate 6 layer checker 校验（`http → services → storage/domain` 等 12 层）。
 - GitHub Actions：公开仓库使用免费标准 runner；私有仓库需确保 Actions 已启用并有可用额度。
 
 ## 许可

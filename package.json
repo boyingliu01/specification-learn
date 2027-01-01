@@ -1,6 +1,6 @@
 {
   "name": "specification-learn",
-  "version": "0.12.6",
+  "version": "0.12.7",
   "private": true,
   "description": "规范学习助手（Specification Learn）learn-service",
   "type": "module",
@@ -31,12 +31,12 @@
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.0.0",
-    "@vitest/coverage-v8": "^3.2.4",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.1",
     "js-yaml": "^5.6.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.0",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "better-sqlite3@11.10.0": true,

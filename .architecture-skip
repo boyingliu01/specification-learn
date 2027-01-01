@@ -1,1 +1,0 @@
-No external archlint config; layer boundaries enforced by review (http -> services -> storage/domain).
