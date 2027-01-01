@@ -1,5 +1,7 @@
 # 规范学习助手（Specification Learn）
 
+[![CI](https://github.com/boyingliu01/specification-learn/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/boyingliu01/specification-learn/actions/workflows/ci.yml)
+
 > 把"每年考一次"换成"每天 1 分钟 + 偶尔被抽到一次"：学习闭环 + 记忆系统 + 轻量验证。
 
 Node/TypeScript + Fastify + SQLite 后端，Vue 3 + Vite 的 Web SPA（学习页 + 管理后台），支持钉钉 OAuth 登录、内置定时调度、Docker 部署与数据库备份。
@@ -124,4 +126,8 @@ node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
 - 月报订阅（`monthly`）可保存但暂不投递（周报已实现）。
 - 真实规范题库需由组织导入（支持 JSON 批量导入 / YAML→JSON 脚本）；内置种子为演示题。
 - 无外置 archlint 配置（`.architecture-skip` 说明层边界靠评审）。
-- GitHub Actions 在部分账号/私有仓库需先在 Settings → Actions 启用或调整额度。
+- GitHub Actions：公开仓库使用免费标准 runner；私有仓库需确保 Actions 已启用并有可用额度。
+
+## 许可
+
+[MIT](LICENSE)
