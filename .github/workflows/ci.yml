@@ -104,6 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name sl-ci -p 127.0.0.1:3000:3000 \
+            -e HOST=0.0.0.0 \
             -e GATEWAY_SECRET=ci-gateway-secret \
             -e AUTH_SESSION_SECRET=ci-session-secret \
             -e AUTH_COOKIE_SECURE=0 \
