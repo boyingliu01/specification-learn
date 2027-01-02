@@ -56,6 +56,12 @@ describe('question domain', () => {
     expect(grade({ id: 'q', type: 'multi', answer: ['A', 'C'] } as never, ['C', 'A'])).toBe(true);
     expect(grade({ id: 'q', type: 'multi', answer: ['A', 'C'] } as never, 'A|C')).toBe(true);
     expect(grade({ id: 'q', type: 'ordering', answer: ['a', 'b', 'c'] } as never, ['a', 'c', 'b'])).toBe(false);
+    const labeledSingle = { id: 'q', type: 'single', options: ['A: 跳过', 'B: 走审批'], answer: 'B' };
+    expect(grade(labeledSingle as never, 'B: 走审批')).toBe(true);
+    expect(grade(labeledSingle as never, 'A: 跳过')).toBe(false);
+    const labeledMulti = { id: 'q', type: 'multi', options: ['A: 甲', 'B: 乙', 'C: 丙'], answer: ['A', 'C'] };
+    expect(grade(labeledMulti as never, ['A: 甲', 'C: 丙'])).toBe(true);
+    expect(grade(labeledMulti as never, ['A: 甲', 'B: 乙'])).toBe(false);
     expect(normalizeAnswer('["x","y"]')).toEqual(['x', 'y']);
     expect(normalizeAnswer('x|y')).toEqual(['x', 'y']);
     void base;

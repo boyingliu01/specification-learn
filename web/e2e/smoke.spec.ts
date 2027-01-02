@@ -187,3 +187,26 @@ test('learner: can select multiple answers on a multi-select question', async ({
   await page.getByRole('button', { name: '提交', exact: true }).click();
   await expect(page.locator('.ok')).toContainText('答对了');
 });
+
+test('learner: selecting an option by label matches a letter-keyed answer', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-labeled', type: 'scenario', dimension: '客户沟通', difficulty: 2,
+      prompt: 'E2E 标签题：客户要求跳过流程时怎么做？',
+      options: ['A: 直接跳过流程', 'B: 走标准流程并说明风险', 'C: 让同事代走'],
+      answer: 'B',
+      explanation: '应走标准流程', source: 'E2E 规范 §8', tags: ['e2e'], must_know: true,
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-labeled/publish', { data: {} })).status()).toBe(200);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/practice?question=e2e-q-labeled');
+  const prompt = page.getByText('E2E 标签题：客户要求跳过流程时怎么做？');
+  await prompt.waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('label', { hasText: 'B: 走标准流程并说明风险' }).locator('input').check();
+  await page.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(page.locator('.ok')).toContainText('答对了');
+});

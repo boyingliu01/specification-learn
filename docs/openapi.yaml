@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Specification Learn API
-  version: 0.12.13
+  version: 0.12.14
   description: 学习闭环、抽考、费曼复述、题库/用户管理与运维接口。认证支持会话 cookie（sl_session）、网关 HMAC 头与 /api/metrics 的 Bearer METRICS_TOKEN。
 servers:
   - url: /

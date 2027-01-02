@@ -210,6 +210,28 @@ export function normalizeAnswer(value: string | string[] | null | undefined): st
   return s.split('|').map((v) => v.trim()).filter(Boolean);
 }
 
+const OPTION_LABEL_PREFIX = /^([A-Za-z0-9]+)\s*[:：.、)]\s*/;
+
+/** Map each full option string (e.g. "B: 走审批") to its leading label ("B"). */
+function optionLabelMap(options: string[] | null): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const option of options ?? []) {
+    const trimmed = option.trim();
+    const match = OPTION_LABEL_PREFIX.exec(trimmed);
+    if (match) labels.set(trimmed, match[1]!.toUpperCase());
+  }
+  return labels;
+}
+
+/** Normalize a submitted/expected choice so both "B" and "B: 走审批" compare equal. */
+function canonicalChoice(value: string, labels: Map<string, string>): string {
+  const trimmed = value.trim();
+  const mapped = labels.get(trimmed);
+  if (mapped) return mapped;
+  const match = OPTION_LABEL_PREFIX.exec(trimmed);
+  return match ? match[1]!.toUpperCase() : trimmed;
+}
+
 export function grade(question: Question, submitted: string | string[]): boolean {
   if (question.type === 'feynman') return false;
   const expected = normalizeAnswer(question.answer);
@@ -218,8 +240,9 @@ export function grade(question: Question, submitted: string | string[]): boolean
   if (question.type === 'ordering') {
     return expected.every((v, i) => v === actual[i]);
   }
-  const expectedSet = new Set(expected);
-  const actualSet = new Set(actual);
+  const labels = optionLabelMap(question.options);
+  const expectedSet = new Set(expected.map((v) => canonicalChoice(v, labels)));
+  const actualSet = new Set(actual.map((v) => canonicalChoice(v, labels)));
   if (expectedSet.size !== actualSet.size) return false;
   return [...expectedSet].every((v) => actualSet.has(v));
 }

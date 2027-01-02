@@ -54,6 +54,13 @@ describe('practice and SM-2 flow', () => {
     expect(res.json().answer).toEqual(['a', 'b', 'c']);
   });
 
+  it('accepts the full option text when the stored answer is the option label', async () => {
+    await seedPublished(ctx);
+    const res = await attempt('u1', 'q-001', 'B. 走审批并说明', 'opt-text-1');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().correct).toBe(true);
+  });
+
   it('requires idempotency key and replays same body', async () => {
     await seedPublished(ctx);
     const noKey = await attempt('u1', 'q-001', 'B');
