@@ -4,11 +4,12 @@ export interface SchedulerLoop {
   stop(): void;
 }
 
-/** One scheduler tick: daily push, due reminders, recheck, weekly report, cleanup. */
+/** One scheduler tick: daily push, due reminders, recheck, weekly report, cleanup, backup. */
 export async function runSchedulerTick(scheduler: Scheduler): Promise<void> {
   await scheduler.runAll();
   await scheduler.runWeekly();
   await scheduler.runCleanup();
+  await scheduler.runBackup();
 }
 
 /**

@@ -207,14 +207,15 @@ describe('health version + scheduler loop', () => {
     await ctx.app.close(); ctx.db.close();
   });
 
-  it('runSchedulerTick calls runAll, runWeekly and runCleanup in order', async () => {
+  it('runSchedulerTick calls runAll, runWeekly, runCleanup and runBackup in order', async () => {
     const calls: string[] = [];
     const stub = {
       runAll: vi.fn(async () => { calls.push('all'); return []; }),
       runWeekly: vi.fn(async () => { calls.push('weekly'); return { task: 'weekly', sent: 0, skippedUsers: 0, failed: 0 }; }),
       runCleanup: vi.fn(async () => { calls.push('cleanup'); return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 0 }; }),
+      runBackup: vi.fn(async () => { calls.push('backup'); return { task: 'backup', sent: 0, skippedUsers: 0, failed: 0 }; }),
     };
     await runSchedulerTick(stub as never);
-    expect(calls).toEqual(['all', 'weekly', 'cleanup']);
+    expect(calls).toEqual(['all', 'weekly', 'cleanup', 'backup']);
   });
 });

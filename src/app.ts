@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { timingSafeEqual } from 'node:crypto';
 import { envConfig, type AppConfig } from './config.js';
 import { APP_VERSION } from './version.js';
 import { parseCookies, verifySession, SESSION_COOKIE } from './auth/session.js';
@@ -27,6 +28,7 @@ import { SessionService } from './services/session-service.js';
 import { RecheckGradingService } from './services/recheck-grading.js';
 import { HeuristicReviewer, LlmReviewer } from './services/feynman-reviewer.js';
 import { Scheduler } from './scheduler/scheduler.js';
+import { BackupService } from './services/backup-service.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
 import { DingTalkAppNotifier } from './notifier/dingtalk-app.js';
@@ -131,14 +133,16 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const revisionService = new RevisionService({ db, questions, revisions: revisionRepo, audit, clock: config.clock });
   const recommendService = new RecommendService({ questions, memory, attempts, deleted, clock: config.clock });
   const feedbackService = new FeedbackService({ feedback: feedbackRepo, questions, audit, config });
+  const backupService = createBackupService(db, config);
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
     schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
-    subscriptions: subscriptionRepo, maintenance: maintenanceService,
+    subscriptions: subscriptionRepo, maintenance: maintenanceService, backup: backupService,
   });
 
   const app = Fastify({ logger: false, bodyLimit: config.limits.importMaxBytes });
   app.decorateRequest('identity', null);
+  const metrics = trackRequestMetrics(app);
 
   app.addHook('preParsing', async (request, _reply, payload) => {
     const chunks: Buffer[] = [];
@@ -148,100 +152,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return Readable.from([request.rawBody]);
   });
 
-  function isAuthFreePath(method: string, pathOnly: string): boolean {
-    if (PUBLIC_ROUTES.has(`${method} ${pathOnly}`)) return true;
-    if (pathOnly === '/auth' || pathOnly.startsWith('/auth/')) return true;
-    return false;
-  }
-
-  function handleStaticPath(request: FastifyRequest, reply: FastifyReply, method: string, pathOnly: string): boolean {
-    if (!(pathOnly === '/' || pathOnly.startsWith('/assets/'))) return false;
-    if (method !== 'GET' && method !== 'HEAD') {
-      reply.code(405).send({ error: 'method_not_allowed' });
-      return true;
-    }
-    request.identity = { userId: 'anonymous', role: 'learner' };
-    return true;
-  }
-
-  function applySessionIdentity(request: FastifyRequest, reply: FastifyReply, now: Date): boolean {
-    const sessionUid = sessionUserIdFromCookie(request.headers.cookie, config, now);
-    if (!sessionUid) return false;
-    const eff = userService.effectiveRole(sessionUid, 'admin');
-    if (!eff.ok) {
-      reply.code(eff.status).send({ error: eff.error });
-      return true;
-    }
-    request.identity = { userId: sessionUid, role: eff.role as Role };
-    return true;
-  }
-
-  function headerValue(value: string | string[] | undefined): string | undefined {
-    return Array.isArray(value) ? value[0] : value;
-  }
-
-  function gatewayAuthFailed(request: FastifyRequest, reply: FastifyReply, method: string, target: string, now: Date): boolean {
-    if (!config.gatewaySecret) {
-      reply.code(401).send({ error: '未配置网关签名密钥（GATEWAY_SECRET），无法认证' });
-      return true;
-    }
-    const check = verifyGatewaySignature({
-      header: headerValue(request.headers['x-gateway-sig']),
-      method, target,
-      userId: headerValue(request.headers['x-user-id']),
-      role: headerValue(request.headers['x-role']),
-      body: request.rawBody ?? '',
-      secret: config.gatewaySecret, previousSecret: process.env.GATEWAY_SECRET_PREV, now,
-      claimNonce: (nonce, exp) => nonces.claim(nonce, exp),
-    });
-    if (!check.ok) {
-      reply.code(401).send({ error: '未认证', reason: check.reason });
-      return true;
-    }
-    return false;
-  }
-
-  function gatewayIdentityHeadersInvalid(reply: FastifyReply, userId: string | undefined, roleVal: string | undefined): boolean {
-    if (!userId || (roleVal !== 'learner' && roleVal !== 'editor' && roleVal !== 'admin')) {
-      reply.code(401).send({ error: '缺少或非法的身份头' });
-      return true;
-    }
-    return false;
-  }
-
-  function assignGatewayIdentity(request: FastifyRequest, reply: FastifyReply, method: string, target: string, userId: string, roleVal: string): void {
-    const pathName = target.split('?')[0] ?? '';
-    const selfPrefix = `/api/users/${encodeURIComponent(userId)}/`;
-    const isSelfDeleteData = method === 'DELETE' && pathName === `${selfPrefix}data`;
-    const isSelfReadData = method === 'GET' && (pathName.startsWith(selfPrefix) || pathName === '/api/practice/today');
-    const eff = userService.effectiveRole(userId, roleVal);
-    if (eff.ok) {
-      request.identity = { userId, role: eff.role as Role };
-      return;
-    }
-    if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {
-      request.identity = { userId, role: 'learner' };
-      return;
-    }
-    reply.code(eff.status).send({ error: eff.error });
-  }
-
-  async function preHandler(request: FastifyRequest, reply: FastifyReply) {
-    const target = canonicalTarget(request.raw.url ?? request.url);
-    const method = request.method;
-    const pathOnly = target.split('?')[0] ?? '';
-    if (isAuthFreePath(method, pathOnly)) return;
-    if (handleStaticPath(request, reply, method, pathOnly)) return;
-    if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
-    const now = config.clock.now();
-    if (applySessionIdentity(request, reply, now)) return;
-    if (gatewayAuthFailed(request, reply, method, target, now)) return;
-    const userId = headerValue(request.headers['x-user-id']);
-    const roleVal = headerValue(request.headers['x-role']);
-    if (gatewayIdentityHeadersInvalid(reply, userId, roleVal)) return;
-    assignGatewayIdentity(request, reply, method, target, userId!, roleVal!);
-  }
-  app.addHook('preHandler', preHandler);
+  app.addHook('preHandler', createPreHandler({ config, nonces, userService }));
 
   app.get('/api/health', async (_request, reply) => {
     const counts = (() => {
@@ -252,7 +163,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   const ctx: AppContext = {
-    config, db, notifier, questions, attempts, memory, rechecks, checkins, audit, idempotency, nonces, deleted, notificationLog, preferences, feynmanRepo, examPasses, draws, schedules, schedulerRuns, feedbackRepo, userRepo, unionHistory, assistJobs, recheckGrades, revisionRepo, subscriptionRepo, sessionRepo, userService, sessionService, recheckGrading, feynmanReviewer, questionService, practiceService, statsService, recheckService, notifications, feynmanService, reportService, maintenanceService, revisionService, recommendService, feedbackService, scheduler,
+    config, db, notifier, questions, attempts, memory, rechecks, checkins, audit, idempotency, nonces, deleted, notificationLog, preferences, feynmanRepo, examPasses, draws, schedules, schedulerRuns, feedbackRepo, userRepo, unionHistory, assistJobs, recheckGrades, revisionRepo, subscriptionRepo, sessionRepo, userService, sessionService, recheckGrading, feynmanReviewer, questionService, practiceService, statsService, recheckService, notifications, feynmanService, reportService, maintenanceService, revisionService, recommendService, feedbackService, scheduler, metrics,
   };
   registerAuthRoutes(app, ctx);
   registerQuestionsRoutes(app, ctx);
@@ -268,6 +179,160 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   return { app, db, notifier, scheduler };
+}
+
+function createBackupService(db: Db, config: AppConfig): BackupService | undefined {
+  return config.backup.dir ? new BackupService({ db, config }) : undefined;
+}
+
+function trackRequestMetrics(app: FastifyInstance): { requests: number; errors: number } {
+  const state = { requests: 0, errors: 0 };
+  app.addHook('onResponse', async (_request, reply) => {
+    state.requests += 1;
+    if (reply.statusCode >= 500) state.errors += 1;
+  });
+  return state;
+}
+
+function isAuthFreePath(method: string, pathOnly: string): boolean {
+  if (PUBLIC_ROUTES.has(`${method} ${pathOnly}`)) return true;
+  if (pathOnly === '/auth' || pathOnly.startsWith('/auth/')) return true;
+  return false;
+}
+
+function handleStaticPath(request: FastifyRequest, reply: FastifyReply, method: string, pathOnly: string): boolean {
+  if (!(pathOnly === '/' || pathOnly.startsWith('/assets/'))) return false;
+  if (method !== 'GET' && method !== 'HEAD') {
+    reply.code(405).send({ error: 'method_not_allowed' });
+    return true;
+  }
+  request.identity = { userId: 'anonymous', role: 'learner' };
+  return true;
+}
+
+function applySessionIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  now: Date,
+  config: AppConfig,
+  userService: UserService,
+): boolean {
+  const sessionUid = sessionUserIdFromCookie(request.headers.cookie, config, now);
+  if (!sessionUid) return false;
+  const eff = userService.effectiveRole(sessionUid, 'admin');
+  if (!eff.ok) {
+    reply.code(eff.status).send({ error: eff.error });
+    return true;
+  }
+  request.identity = { userId: sessionUid, role: eff.role as Role };
+  return true;
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function gatewayAuthFailed(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  method: string,
+  target: string,
+  now: Date,
+  config: AppConfig,
+  nonces: NonceRepository,
+): boolean {
+  if (!config.gatewaySecret) {
+    reply.code(401).send({ error: '未配置网关签名密钥（GATEWAY_SECRET），无法认证' });
+    return true;
+  }
+  const check = verifyGatewaySignature({
+    header: headerValue(request.headers['x-gateway-sig']),
+    method, target,
+    userId: headerValue(request.headers['x-user-id']),
+    role: headerValue(request.headers['x-role']),
+    body: request.rawBody ?? '',
+    secret: config.gatewaySecret, previousSecret: process.env.GATEWAY_SECRET_PREV, now,
+    claimNonce: (nonce, exp) => nonces.claim(nonce, exp),
+  });
+  if (!check.ok) {
+    reply.code(401).send({ error: '未认证', reason: check.reason });
+    return true;
+  }
+  return false;
+}
+
+function gatewayIdentityHeadersInvalid(reply: FastifyReply, userId: string | undefined, roleVal: string | undefined): boolean {
+  if (!userId || (roleVal !== 'learner' && roleVal !== 'editor' && roleVal !== 'admin')) {
+    reply.code(401).send({ error: '缺少或非法的身份头' });
+    return true;
+  }
+  return false;
+}
+
+function assignGatewayIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  method: string,
+  target: string,
+  userId: string,
+  roleVal: string,
+  userService: UserService,
+): void {
+  const pathName = target.split('?')[0] ?? '';
+  const selfPrefix = `/api/users/${encodeURIComponent(userId)}/`;
+  const isSelfDeleteData = method === 'DELETE' && pathName === `${selfPrefix}data`;
+  const isSelfReadData = method === 'GET' && (pathName.startsWith(selfPrefix) || pathName === '/api/practice/today');
+  const eff = userService.effectiveRole(userId, roleVal);
+  if (eff.ok) {
+    request.identity = { userId, role: eff.role as Role };
+    return;
+  }
+  if (eff.error === 'account_deleted' && (isSelfDeleteData || isSelfReadData)) {
+    request.identity = { userId, role: 'learner' };
+    return;
+  }
+  reply.code(eff.status).send({ error: eff.error });
+}
+
+function metricsTokenAuthorized(request: FastifyRequest, config: AppConfig): boolean {
+  if (!config.metricsToken) return false;
+  const header = request.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
+  const provided = Buffer.from(header.slice(7));
+  const expected = Buffer.from(config.metricsToken);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+function handleMetricsTokenAuth(
+  request: FastifyRequest,
+  method: string,
+  pathOnly: string,
+  config: AppConfig,
+): boolean {
+  if (method !== 'GET' || pathOnly !== '/api/metrics') return false;
+  if (!metricsTokenAuthorized(request, config)) return false;
+  request.identity = { userId: 'metrics', role: 'admin' };
+  return true;
+}
+
+function createPreHandler(deps: { config: AppConfig; nonces: NonceRepository; userService: UserService }) {
+  const { config, nonces, userService } = deps;
+  return async function preHandler(request: FastifyRequest, reply: FastifyReply) {
+    const target = canonicalTarget(request.raw.url ?? request.url);
+    const method = request.method;
+    const pathOnly = target.split('?')[0] ?? '';
+    if (handleMetricsTokenAuth(request, method, pathOnly, config)) return;
+    if (isAuthFreePath(method, pathOnly)) return;
+    if (handleStaticPath(request, reply, method, pathOnly)) return;
+    if (!request.routeOptions?.url) return reply.code(404).send({ error: '未找到路由' });
+    const now = config.clock.now();
+    if (applySessionIdentity(request, reply, now, config, userService)) return;
+    if (gatewayAuthFailed(request, reply, method, target, now, config, nonces)) return;
+    const userId = headerValue(request.headers['x-user-id']);
+    const roleVal = headerValue(request.headers['x-role']);
+    if (gatewayIdentityHeadersInvalid(reply, userId, roleVal)) return;
+    assignGatewayIdentity(request, reply, method, target, userId!, roleVal!, userService);
+  };
 }
 
 /** Canonicalize request target: path + sorted query params (stable for HMAC). */

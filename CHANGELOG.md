@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.8] - 2027-01-02
+
+### Changed
+- P2 复杂度清理：5 个路由模块全部改为顶层 handler + `withCtx` 绑定，移除高 CCN 注册函数（learning 109→≤10、users 83→≤10、admin 66→≤10、questions 60→≤10、auth 20→≤10）；`repositories.ts` 拆分出 `governance-repositories.ts`（154 行）与 `question-revision-repository.ts`（59 行），主文件 1091→880 行；`app.ts` 的 preHandler 辅助函数移到顶层并抽出 `createPreHandler`
+- 新增 `docs/openapi.yaml`（OpenAPI 3，覆盖 84 个路径 / 93 个操作）及 `test/openapi.test.ts` 路由覆盖校验
+- 新增 Prometheus 指标端点 `GET /api/metrics`（管理员会话/网关或 `METRICS_TOKEN` Bearer），记录请求/错误计数、业务计数、通知失败、调度器最近运行时间与 backup 状态；部署文档补充抓取配置与告警建议
+- 新增内置定时备份：设置 `BACKUP_DIR` 后调度器每日 `BACKUP_TIME`（默认 03:00）执行 SQLite 在线备份并按 `BACKUP_RETENTION_DAYS` 清理；维护 UI/管理 API 支持 `backup` 任务；`scripts/dingtalk-smoke.mjs` 提供真实钉钉凭据联调入口
+- README/部署文档补充指标、备份、钉钉联调与 OpenAPI 说明；测试数量更新为 212 后端 / 19 web
+
+### Removed
+- `.ccn-baseline.json` 高复杂度债务从 61 条/standing 141 降至 31 条/standing 127：清理 11 条路由基线、3 条 scheduler 基线；将 `repositories.ts` 多行 SQL 占位符改为命名参数以消除误计 CCN（14 条 insert/upsert 基线）
+
 ## [0.12.7] - 2027-01-02
 
 ### Changed

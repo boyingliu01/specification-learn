@@ -2,6 +2,9 @@ import type { Db } from './db.js';
 import type { Question, QuestionStatus } from '../domain/question.js';
 import type { MemoryState } from '../domain/sm2.js';
 
+export * from './governance-repositories.js';
+export * from './question-revision-repository.js';
+
 function rowToQuestion(r: any): Question {
   return {
     id: r.id,
@@ -47,13 +50,27 @@ export class QuestionRepository {
 
   insert(q: Question): void {
     this.db.prepare(`INSERT INTO question (id,type,dimension,difficulty,prompt,options_json,answer_json,explanation,source,tags_json,must_know,items_json,rubric_json,time_limit_sec,status,version,reviewed_by,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      q.id, q.type, q.dimension, q.difficulty, q.prompt,
-      q.options ? JSON.stringify(q.options) : null, JSON.stringify(q.answer), q.explanation, q.source,
-      JSON.stringify(q.tags), q.mustKnow ? 1 : 0,
-      q.items ? JSON.stringify(q.items) : null, q.rubric ? JSON.stringify(q.rubric) : null, q.timeLimitSec,
-      q.status, q.version, q.reviewedBy, q.createdAt, q.updatedAt,
-    );
+      VALUES (@id,@type,@dimension,@difficulty,@prompt,@options_json,@answer_json,@explanation,@source,@tags_json,@must_know,@items_json,@rubric_json,@time_limit_sec,@status,@version,@reviewed_by,@created_at,@updated_at)`).run({
+      id: q.id,
+      type: q.type,
+      dimension: q.dimension,
+      difficulty: q.difficulty,
+      prompt: q.prompt,
+      options_json: q.options ? JSON.stringify(q.options) : null,
+      answer_json: JSON.stringify(q.answer),
+      explanation: q.explanation,
+      source: q.source,
+      tags_json: JSON.stringify(q.tags),
+      must_know: q.mustKnow ? 1 : 0,
+      items_json: q.items ? JSON.stringify(q.items) : null,
+      rubric_json: q.rubric ? JSON.stringify(q.rubric) : null,
+      time_limit_sec: q.timeLimitSec,
+      status: q.status,
+      version: q.version,
+      reviewed_by: q.reviewedBy,
+      created_at: q.createdAt,
+      updated_at: q.updatedAt,
+    });
   }
 
   update(q: Question): void {
@@ -157,13 +174,20 @@ export class MemoryRepository {
 
   upsert(m: MemoryState): void {
     this.db.prepare(`INSERT INTO memory_state (user_id,question_id,ease,interval_days,due_at,streak,last_result,last_reviewed_at,passed)
-      VALUES (?,?,?,?,?,?,?,?,?)
+      VALUES (@user_id,@question_id,@ease,@interval_days,@due_at,@streak,@last_result,@last_reviewed_at,@passed)
       ON CONFLICT(user_id, question_id) DO UPDATE SET ease=excluded.ease, interval_days=excluded.interval_days,
         due_at=excluded.due_at, streak=excluded.streak, last_result=excluded.last_result,
-        last_reviewed_at=excluded.last_reviewed_at, passed=excluded.passed`).run(
-      m.userId, m.questionId, m.ease, m.intervalDays, m.dueAt, m.streak,
-      m.lastResult === null ? null : m.lastResult ? 1 : 0, m.lastReviewedAt, m.passed ? 1 : 0,
-    );
+        last_reviewed_at=excluded.last_reviewed_at, passed=excluded.passed`).run({
+      user_id: m.userId,
+      question_id: m.questionId,
+      ease: m.ease,
+      interval_days: m.intervalDays,
+      due_at: m.dueAt,
+      streak: m.streak,
+      last_result: m.lastResult === null ? null : m.lastResult ? 1 : 0,
+      last_reviewed_at: m.lastReviewedAt,
+      passed: m.passed ? 1 : 0,
+    });
   }
 
   deleteByUser(userId: string): void {
@@ -221,149 +245,6 @@ export class CheckinRepository {
   deleteByUser(userId: string): void {
     this.db.prepare('DELETE FROM checkin WHERE user_id = ?').run(userId);
   }
-}
-
-export class AuditRepository {
-  constructor(private readonly db: Db) {}
-
-  append(actor: string, action: string, target: string, detail: Record<string, unknown>, at: string): void {
-    this.db.prepare('INSERT INTO audit_log (actor, action, target, detail, created_at) VALUES (?,?,?,?,?)').run(
-      actor, action, target, JSON.stringify(detail), at,
-    );
-  }
-
-  list(limit = 100, filter: { action?: string; actor?: string; target?: string; fromIso?: string; toIsoExclusive?: string } = {}) {
-    const where: string[] = [];
-    const params: any[] = [];
-    if (filter.action) { where.push('action = ?'); params.push(filter.action); }
-    if (filter.actor) { where.push('actor = ?'); params.push(filter.actor); }
-    if (filter.target) { where.push('target = ?'); params.push(filter.target); }
-    if (filter.fromIso) { where.push('created_at >= ?'); params.push(filter.fromIso); }
-    if (filter.toIsoExclusive) { where.push('created_at < ?'); params.push(filter.toIsoExclusive); }
-    const sql = `SELECT * FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`;
-    const rows = this.db.prepare(sql).all(...params, limit) as any[];
-    return rows.map((r) => ({
-      id: r.id, actor: r.actor, action: r.action, target: r.target,
-      detail: r.detail ? JSON.parse(r.detail) : null, createdAt: r.created_at,
-    }));
-  }
-
-  count(filter: { action?: string; actor?: string; target?: string; fromIso?: string; toIsoExclusive?: string } = {}): number {
-    const where: string[] = [];
-    const params: any[] = [];
-    if (filter.action) { where.push('action = ?'); params.push(filter.action); }
-    if (filter.actor) { where.push('actor = ?'); params.push(filter.actor); }
-    if (filter.target) { where.push('target = ?'); params.push(filter.target); }
-    if (filter.fromIso) { where.push('created_at >= ?'); params.push(filter.fromIso); }
-    if (filter.toIsoExclusive) { where.push('created_at < ?'); params.push(filter.toIsoExclusive); }
-    const r = this.db.prepare(`SELECT COUNT(*) AS c FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`).get(...params) as { c: number };
-    return r.c;
-  }
-
-  pseudonymizeUser(userId: string, alias: string): void {
-    this.db.prepare('UPDATE audit_log SET actor = ? WHERE actor = ?').run(alias, userId);
-    this.db.prepare('UPDATE audit_log SET target = ? WHERE target = ?').run(alias, userId);
-    // Recursively rewrite any string value equal to the user id (fail-closed: not key-name based).
-    const rows = this.db.prepare('SELECT id, detail FROM audit_log WHERE detail LIKE ?').all(`%${userId}%`) as any[];
-    for (const row of rows) {
-      const parsed = JSON.parse(row.detail);
-      const rewritten = rewriteValues(parsed, userId, alias);
-      this.db.prepare('UPDATE audit_log SET detail = ? WHERE id = ?').run(JSON.stringify(rewritten), row.id);
-    }
-  }
-}
-
-export interface IdempotencyRecord {
-  userId: string;
-  route: string;
-  key: string;
-  bodyHash: string;
-  responseJson: string | null;
-  inFlight: boolean;
-  createdAt: string;
-}
-
-export class IdempotencyRepository {
-  constructor(private readonly db: Db) {}
-
-  get(userId: string, route: string, key: string): IdempotencyRecord | undefined {
-    const r = this.db.prepare('SELECT * FROM idempotency WHERE user_id = ? AND route = ? AND key = ?').get(userId, route, key) as any;
-    if (!r) return undefined;
-    return { userId: r.user_id, route: r.route, key: r.key, bodyHash: r.body_hash, responseJson: r.response_json, inFlight: !!r.in_flight, createdAt: r.created_at };
-  }
-
-  insertInFlight(userId: string, route: string, key: string, bodyHash: string, createdAt: string): boolean {
-    try {
-      this.db.prepare('INSERT INTO idempotency (user_id, route, key, body_hash, response_json, in_flight, created_at) VALUES (?,?,?,?,NULL,1,?)').run(userId, route, key, bodyHash, createdAt);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  complete(userId: string, route: string, key: string, responseJson: string): void {
-    this.db.prepare('UPDATE idempotency SET response_json = ?, in_flight = 0 WHERE user_id = ? AND route = ? AND key = ?').run(responseJson, userId, route, key);
-  }
-
-  delete(userId: string, route: string, key: string): void {
-    this.db.prepare('DELETE FROM idempotency WHERE user_id = ? AND route = ? AND key = ?').run(userId, route, key);
-  }
-
-  purgeOlderThan(cutoffIso: string): void {
-    this.db.prepare('DELETE FROM idempotency WHERE created_at < ?').run(cutoffIso);
-  }
-}
-
-export class NonceRepository {
-  constructor(private readonly db: Db) {}
-
-  /** Returns false if nonce already exists (replay). */
-  claim(nonce: string, expiresAt: string): boolean {
-    try {
-      this.db.prepare('INSERT INTO nonce (nonce, expires_at) VALUES (?,?)').run(nonce, expiresAt);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  purgeExpired(nowIso: string): void {
-    this.db.prepare('DELETE FROM nonce WHERE expires_at < ?').run(nowIso);
-  }
-}
-
-export class UserDeletedRepository {
-  constructor(private readonly db: Db, private readonly hashKey: (userId: string) => string) {}
-
-  isDeleted(userId: string): boolean {
-    return !!this.db.prepare('SELECT 1 AS x FROM user_deleted WHERE user_id_key = ?').get(this.hashKey(userId));
-  }
-
-  mark(userId: string, deletedAt: string): string {
-    const key = this.hashKey(userId);
-    this.db.prepare('INSERT OR REPLACE INTO user_deleted (user_id_key, alias, deleted_at) VALUES (?,?,?)').run(key, key, deletedAt);
-    return key;
-  }
-
-  restore(userId: string): boolean {
-    const info = this.db.prepare('DELETE FROM user_deleted WHERE user_id_key = ?').run(this.hashKey(userId));
-    return info.changes > 0;
-  }
-
-  deletedKeys(): string[] {
-    return (this.db.prepare('SELECT user_id_key FROM user_deleted').all() as any[]).map((r) => r.user_id_key);
-  }
-}
-
-function rewriteValues(value: unknown, userId: string, alias: string): unknown {
-  if (typeof value === 'string') return value === userId || value.includes(userId) ? value.split(userId).join(alias) : value;
-  if (Array.isArray(value)) return value.map((v) => rewriteValues(v, userId, alias));
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = rewriteValues(v, userId, alias);
-    return out;
-  }
-  return value;
 }
 
 export interface NotificationLogRecord {
@@ -930,19 +811,6 @@ export class LearningSessionRepository {
 }
 
 
-export class UnionHistoryRepository {
-  constructor(private readonly db: Db) {}
-
-  record(unionKey: string, outcome: string, at: string): void {
-    this.db.prepare('INSERT OR REPLACE INTO union_id_history (union_key, outcome, created_at) VALUES (?,?,?)').run(unionKey, outcome, at);
-  }
-
-  get(unionKey: string): string | undefined {
-    const r = this.db.prepare('SELECT outcome FROM union_id_history WHERE union_key = ?').get(unionKey) as { outcome: string } | undefined;
-    return r?.outcome;
-  }
-}
-
 export interface AssistJobRecord {
   id: number;
   submissionId: number;
@@ -994,64 +862,6 @@ export class RecheckGradeRepository {
   byTask(taskId: number, userId: string): { questionId: string; correct: boolean }[] {
     return (this.db.prepare('SELECT question_id, correct FROM recheck_grades WHERE task_id = ? AND user_id = ? ORDER BY question_id').all(taskId, userId) as any[])
       .map((r) => ({ questionId: r.question_id, correct: !!r.correct }));
-  }
-}
-
-
-export interface QuestionRevisionRecord {
-  id: number;
-  questionId: string;
-  version: number;
-  snapshot: unknown;
-  actor: string;
-  createdAt: string;
-  rootId: string | null;
-  parentId: string | null;
-}
-
-export class QuestionRevisionRepository {
-  constructor(private readonly db: Db) {}
-
-  add(questionId: string, version: number, snapshot: unknown, actor: string, at: string, rootId: string | null = null, parentId: string | null = null): number {
-    const info = this.db.prepare('INSERT INTO question_revision (question_id, version, snapshot_json, actor, created_at, root_id, parent_id) VALUES (?,?,?,?,?,?,?)').run(
-      questionId, version, JSON.stringify(snapshot), actor, at, rootId, parentId,
-    );
-    return Number(info.lastInsertRowid);
-  }
-
-  byRoot(rootId: string): QuestionRevisionRecord[] {
-    return (this.db.prepare('SELECT * FROM question_revision WHERE root_id = ? ORDER BY version, id').all(rootId) as any[]).map((r) => ({
-      id: r.id, questionId: r.question_id, version: r.version, snapshot: JSON.parse(r.snapshot_json), actor: r.actor, createdAt: r.created_at,
-      rootId: r.root_id ?? null, parentId: r.parent_id ?? null,
-    }));
-  }
-
-  /** True when the question is a revision-backed version or the root of another revision (not just its own snapshot rows). */
-  /** True when the question is a revision-backed member (a -vN version). */
-  hasForQuestion(questionId: string): boolean {
-    const r1 = this.db.prepare('SELECT 1 AS x FROM question_revision WHERE question_id = ? AND (root_id IS NULL OR root_id != question_id) LIMIT 1').get(questionId);
-    return !!r1;
-  }
-
-  /** Root for a question: revision row's root_id, else its own id (root by default). */
-  rootOf(questionId: string): string | null {
-    const r = this.db.prepare('SELECT root_id FROM question_revision WHERE question_id = ? LIMIT 1').get(questionId) as { root_id?: string } | undefined;
-    if (r?.root_id) return r.root_id;
-    const asRoot = this.db.prepare('SELECT 1 AS x FROM question_revision WHERE root_id = ? LIMIT 1').get(questionId);
-    if (asRoot) return questionId;
-    return null;
-  }
-
-  byQuestion(questionId: string): QuestionRevisionRecord[] {
-    return (this.db.prepare('SELECT * FROM question_revision WHERE question_id = ? ORDER BY version, id').all(questionId) as any[]).map((r) => ({
-      id: r.id, questionId: r.question_id, version: r.version, snapshot: JSON.parse(r.snapshot_json), actor: r.actor, createdAt: r.created_at,
-      rootId: r.root_id ?? null, parentId: r.parent_id ?? null,
-    }));
-  }
-
-  latestVersion(questionId: string): number {
-    const r = this.db.prepare('SELECT MAX(version) AS v FROM question_revision WHERE question_id = ?').get(questionId) as { v: number | null };
-    return r.v ?? 0;
   }
 }
 

@@ -9,6 +9,7 @@ function stubScheduler() {
       runAll: vi.fn(async () => { calls.push('all'); return []; }),
       runWeekly: vi.fn(async () => { calls.push('weekly'); return { task: 'weekly', sent: 0, skippedUsers: 0, failed: 0 }; }),
       runCleanup: vi.fn(async () => { calls.push('cleanup'); return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 0 }; }),
+      runBackup: vi.fn(async () => { calls.push('backup'); return { task: 'backup', sent: 0, skippedUsers: 0, failed: 0 }; }),
     },
   };
 }
@@ -16,10 +17,10 @@ function stubScheduler() {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('scheduler loop', () => {
-  it('runSchedulerTick runs all → weekly → cleanup', async () => {
+  it('runSchedulerTick runs all → weekly → cleanup → backup', async () => {
     const { s, calls } = stubScheduler();
     await runSchedulerTick(s as never);
-    expect(calls).toEqual(['all', 'weekly', 'cleanup']);
+    expect(calls).toEqual(['all', 'weekly', 'cleanup', 'backup']);
   });
   it('startSchedulerLoop ticks on the interval and stops cleanly; errors are reported', async () => {
     vi.useFakeTimers();

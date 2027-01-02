@@ -30,7 +30,7 @@ import { onMounted, ref } from 'vue';
 import { api } from '../api.js';
 const stats = ref<any>(null); const error = ref(''); const result = ref<any>(null);
 const retention = ref(365); const auditRetention = ref(180);
-const tasks = ['daily', 'due', 'recheck', 'weekly', 'cleanup', 'all'];
+const tasks = ['daily', 'due', 'recheck', 'weekly', 'cleanup', 'backup', 'all'];
 const schedResult = ref<any>(null); const schedStatus = ref<any>(null);
 async function runTask(task: string) {
   error.value = '';

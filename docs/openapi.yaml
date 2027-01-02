@@ -1,0 +1,2365 @@
+openapi: 3.0.3
+info:
+  title: Specification Learn API
+  version: 0.12.8
+  description: 学习闭环、抽考、费曼复述、题库/用户管理与运维接口。认证支持会话 cookie（sl_session）、网关 HMAC 头与 /api/metrics 的 Bearer METRICS_TOKEN。
+servers:
+  - url: /
+    description: Same-origin / reverse proxy
+security:
+  - sessionCookie: []
+  - gatewayHmac: []
+tags:
+  - name: auth
+  - name: practice
+  - name: recheck
+  - name: feynman
+  - name: questions
+  - name: users
+  - name: admin
+  - name: operations
+  - name: observability
+  - name: health
+paths:
+  /api/admin/audit:
+    get:
+      tags:
+        - admin
+      summary: GET /api/admin/audit
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/admin/audit/export:
+    get:
+      tags:
+        - admin
+      summary: GET /api/admin/audit/export
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/admin/dashboard:
+    get:
+      tags:
+        - admin
+      summary: GET /api/admin/dashboard
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/admin/maintenance/cleanup:
+    post:
+      tags:
+        - admin
+      summary: POST /api/admin/maintenance/cleanup
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/admin/maintenance/stats:
+    get:
+      tags:
+        - admin
+      summary: GET /api/admin/maintenance/stats
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/admin/overview:
+    get:
+      tags:
+        - admin
+      summary: GET /api/admin/overview
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/auth/dingtalk/callback:
+    post:
+      tags:
+        - auth
+      summary: POST /api/auth/dingtalk/callback
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/auth/resolve:
+    post:
+      tags:
+        - auth
+      summary: POST /api/auth/resolve
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/exams/passes:
+    post:
+      tags:
+        - recheck
+      summary: POST /api/exams/passes
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/exams/passes/{user_id}:
+    delete:
+      tags:
+        - recheck
+      summary: DELETE /api/exams/passes/{user_id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/assist/jobs/process:
+    post:
+      tags:
+        - feynman
+      summary: POST /api/feynman/assist/jobs/process
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/assist/jobs/{id}:
+    get:
+      tags:
+        - feynman
+      summary: GET /api/feynman/assist/jobs/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/review-queue:
+    get:
+      tags:
+        - feynman
+      summary: GET /api/feynman/review-queue
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/submissions:
+    get:
+      tags:
+        - feynman
+      summary: GET /api/feynman/submissions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - feynman
+      summary: POST /api/feynman/submissions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/submissions/{id}:
+    get:
+      tags:
+        - feynman
+      summary: GET /api/feynman/submissions/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/submissions/{id}/assist:
+    post:
+      tags:
+        - feynman
+      summary: POST /api/feynman/submissions/{id}/assist
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: async
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/submissions/{id}/review:
+    post:
+      tags:
+        - feynman
+      summary: POST /api/feynman/submissions/{id}/review
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/feynman/{user_id}/stats:
+    get:
+      tags:
+        - feynman
+      summary: GET /api/feynman/{user_id}/stats
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/health:
+    get:
+      tags:
+        - health
+      summary: GET /api/health
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /api/me:
+    get:
+      tags:
+        - auth
+      summary: GET /api/me
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/metrics:
+    get:
+      tags:
+        - observability
+      summary: GET /api/metrics
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+        - metricsBearer: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /api/notifications/log:
+    get:
+      tags:
+        - operations
+      summary: GET /api/notifications/log
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/notifications/send:
+    post:
+      tags:
+        - operations
+      summary: POST /api/notifications/send
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/practice/attempts:
+    post:
+      tags:
+        - practice
+      summary: POST /api/practice/attempts
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/practice/recommend:
+    get:
+      tags:
+        - practice
+      summary: GET /api/practice/recommend
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/practice/sessions:
+    get:
+      tags:
+        - practice
+      summary: GET /api/practice/sessions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - practice
+      summary: POST /api/practice/sessions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/practice/sessions/{id}/end:
+    post:
+      tags:
+        - practice
+      summary: POST /api/practice/sessions/{id}/end
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/practice/today:
+    get:
+      tags:
+        - practice
+      summary: GET /api/practice/today
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: dimension
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: must_know
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: difficulty
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: dimension
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: must_know
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: difficulty
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/feedback/queue:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/feedback/queue
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/import:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/import
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/pending:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/pending
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/revisions:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/revisions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: root_id
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/seed:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/seed
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: bulk
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}:
+    delete:
+      tags:
+        - questions
+      summary: DELETE /api/questions/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+        - questions
+      summary: PATCH /api/questions/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/feedback:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/{id}/feedback
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/feedback
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/feedback/resolve:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/feedback/resolve
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/learner:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/{id}/learner
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/lineage:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/{id}/lineage
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/publish:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/publish
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/publish-revision:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/publish-revision
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/retire:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/retire
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/review:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/review
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/revise:
+    post:
+      tags:
+        - questions
+      summary: POST /api/questions/{id}/revise
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/questions/{id}/revisions:
+    get:
+      tags:
+        - questions
+      summary: GET /api/questions/{id}/revisions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck:
+    post:
+      tags:
+        - recheck
+      summary: POST /api/recheck
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/mine:
+    get:
+      tags:
+        - recheck
+      summary: GET /api/recheck/mine
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/schedule:
+    get:
+      tags:
+        - recheck
+      summary: GET /api/recheck/schedule
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+        - recheck
+      summary: POST /api/recheck/schedule
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/{id}:
+    get:
+      tags:
+        - recheck
+      summary: GET /api/recheck/{id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/{id}/attempts:
+    post:
+      tags:
+        - recheck
+      summary: POST /api/recheck/{id}/attempts
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/{id}/questions:
+    get:
+      tags:
+        - recheck
+      summary: GET /api/recheck/{id}/questions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/recheck/{id}/result:
+    get:
+      tags:
+        - recheck
+      summary: GET /api/recheck/{id}/result
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/scheduler/run:
+    post:
+      tags:
+        - operations
+      summary: POST /api/scheduler/run
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/scheduler/status:
+    get:
+      tags:
+        - operations
+      summary: GET /api/scheduler/status
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/difficulty:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/difficulty
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/dimensions:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/dimensions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/forgetting-curve:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/forgetting-curve
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/hardest:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/hardest
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/must-know:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/must-know
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/overview:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/overview
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/recheck:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/recheck
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: months
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/report:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/report
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/stats/weaknesses:
+    get:
+      tags:
+        - admin
+      summary: GET /api/stats/weaknesses
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users:
+    get:
+      tags:
+        - users
+      summary: GET /api/users
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/register:
+    post:
+      tags:
+        - users
+      summary: POST /api/users/register
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/stats:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/stats
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/data:
+    delete:
+      tags:
+        - users
+      summary: DELETE /api/users/{user_id}/data
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/disable:
+    post:
+      tags:
+        - users
+      summary: POST /api/users/{user_id}/disable
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/enable:
+    post:
+      tags:
+        - users
+      summary: POST /api/users/{user_id}/enable
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/memory:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/memory
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/merge:
+    post:
+      tags:
+        - users
+      summary: POST /api/users/{user_id}/merge
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/preferences:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/preferences
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - users
+      summary: PUT /api/users/{user_id}/preferences
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/progress:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/progress
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/report:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/report
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/report-subscription:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/report-subscription
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+        - users
+      summary: PUT /api/users/{user_id}/report-subscription
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/restore:
+    post:
+      tags:
+        - users
+      summary: POST /api/users/{user_id}/restore
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/role:
+    put:
+      tags:
+        - users
+      summary: PUT /api/users/{user_id}/role
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/users/{user_id}/wrong-questions:
+    get:
+      tags:
+        - users
+      summary: GET /api/users/{user_id}/wrong-questions
+      security:
+        - sessionCookie: []
+        - gatewayHmac: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/callback:
+    get:
+      tags:
+        - auth
+      summary: GET /auth/callback
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/config:
+    get:
+      tags:
+        - auth
+      summary: GET /auth/config
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/dev-login:
+    get:
+      tags:
+        - auth
+      summary: GET /auth/dev-login
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/login:
+    get:
+      tags:
+        - auth
+      summary: GET /auth/login
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/logout:
+    get:
+      tags:
+        - auth
+      summary: GET /auth/logout
+      security:
+        - {}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: Invalid request
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sl_session
+    gatewayHmac:
+      type: apiKey
+      in: header
+      name: x-gateway-sig
+      description: v1.<ts>.<nonce>.<hmac>; also send x-user-id and x-role; signature covers method/target/body
+    metricsBearer:
+      type: http
+      scheme: bearer
+      description: METRICS_TOKEN (only /api/metrics)
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role/permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error:
+      description: Invalid request or unexpected error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

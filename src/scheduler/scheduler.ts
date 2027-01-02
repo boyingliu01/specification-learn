@@ -3,6 +3,7 @@ import { businessDate, businessTime } from '../config.js';
 import type { NotificationService } from '../services/notification-service.js';
 import { dailyQuestionMessage, reminderMessage, recheckMessage } from '../notifier/template.js';
 import type { PracticeService } from '../services/practice-service.js';
+import type { BackupService } from '../services/backup-service.js';
 import type {
   SchedulerRunRepository, UserPreferenceRepository, ExamPassRepository, ExamDrawRepository,
   RecheckScheduleRepository, RecheckRepository, QuestionRepository, AuditRepository, MemoryRepository,
@@ -28,6 +29,7 @@ export interface SchedulerDeps {
   nonces: NonceRepository;
   subscriptions?: import('../storage/repositories.js').ReportSubscriptionRepository;
   maintenance?: import('../services/maintenance-service.js').MaintenanceService;
+  backup?: BackupService;
 }
 
 export interface RunResult {
@@ -125,40 +127,49 @@ export class Scheduler {
     });
   }
 
+  private pickRecheckQuestions(localMonth: string, userId: string): string[] {
+    const { draws, questions, config } = this.deps;
+    const prevIds = new Set(draws.byLocalMonth(localMonth).filter((d) => d.userId === userId).flatMap((d) => d.questionIds));
+    const pool = questions.list({ status: 'published' }).filter((q) => q.type !== 'feynman' && !prevIds.has(q.id));
+    if (pool.length === 0) return [];
+    const mustKnow = pool.filter((q) => q.mustKnow);
+    const chosen = shuffle(mustKnow.length > 0 ? mustKnow : pool, config.random).slice(0, 3);
+    return chosen.map((q) => q.id);
+  }
+
+  private async processRecheckUser(localMonth: string, userId: string, now: Date): Promise<'sent' | 'skipped' | 'failed'> {
+    const { config, draws, rechecks, notifications } = this.deps;
+    if (this.deps.deleted.isDeleted(userId)) return 'skipped';
+    if (draws.activeFor(localMonth, userId)) return 'skipped';
+    if (draws.countForMonth(localMonth, userId) >= config.recheck.maxDrawsPerMonth) return 'skipped';
+    const questionIds = this.pickRecheckQuestions(localMonth, userId);
+    if (questionIds.length === 0) return 'skipped';
+    const drawId = draws.insert(localMonth, userId, questionIds, now.toISOString());
+    if (drawId === null) return 'skipped';
+    rechecks.insert({ userId, scheduledAt: now.toISOString(), status: 'pending', questionIds, createdAt: now.toISOString() });
+    const msg = recheckMessage(userId, questionIds.length);
+    const res = await notifications.send({ userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false });
+    if (res.status === 'sent') return 'sent';
+    if (res.status === 'skipped') return 'skipped';
+    if (res.error === 'retry_exhausted' || res.status === 'failed') draws.setStatus(drawId, 'invalid');
+    return 'failed';
+  }
+
   async runRecheck(): Promise<RunResult> {
     return this.withLease('recheck', async () => {
-      const { config, schedules, draws, rechecks, questions, examPasses } = this.deps;
+      const { config, schedules } = this.deps;
       const now = config.clock.now();
       const localMonth = businessDate(now, config.timezone).slice(0, 7);
       let sent = 0; let skippedUsers = 0; let failed = 0;
       for (const schedule of schedules.pendingDue(now.toISOString())) {
         for (const userId of schedule.pickedUsers) {
-          if (this.deps.deleted.isDeleted(userId)) { skippedUsers += 1; continue; }
-          const active = draws.activeFor(localMonth, userId);
-          if (active) { skippedUsers += 1; continue; }
-          if (draws.countForMonth(localMonth, userId) >= config.recheck.maxDrawsPerMonth) { skippedUsers += 1; continue; }
-          const prevIds = new Set(draws.byLocalMonth(localMonth).filter((d) => d.userId === userId).flatMap((d) => d.questionIds));
-          const pool = questions.list({ status: 'published' }).filter((q) => q.type !== 'feynman' && !prevIds.has(q.id));
-          if (pool.length === 0) { skippedUsers += 1; continue; }
-          const mustKnow = pool.filter((q) => q.mustKnow);
-          const chosen = shuffle(mustKnow.length > 0 ? mustKnow : pool, config.random).slice(0, 3);
-          const questionIds = chosen.map((q) => q.id);
-          const drawId = draws.insert(localMonth, userId, questionIds, now.toISOString());
-          if (drawId === null) { skippedUsers += 1; continue; }
-          rechecks.insert({ userId, scheduledAt: now.toISOString(), status: 'pending', questionIds, createdAt: now.toISOString() });
-          const msg = recheckMessage(userId, questionIds.length);
-          const res = await this.deps.notifications.send({ userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false });
-          if (res.status === 'sent') sent += 1;
-          else if (res.status === 'skipped') skippedUsers += 1;
-          else {
-            failed += 1;
-            // terminal delivery failure → mark draw invalid so the user can be redrawn (audit row kept)
-            if (res.error === 'retry_exhausted' || res.status === 'failed') draws.setStatus(drawId, 'invalid');
-          }
+          const outcome = await this.processRecheckUser(localMonth, userId, now);
+          if (outcome === 'sent') sent += 1;
+          else if (outcome === 'skipped') skippedUsers += 1;
+          else failed += 1;
         }
         schedules.markExecuted(schedule.id);
       }
-      void examPasses;
       return { task: 'recheck', sent, skippedUsers, failed };
     });
   }
@@ -169,8 +180,30 @@ export class Scheduler {
    * send only to weekly subscribers (enabled + push_enabled). Business date is
    * weekStart, so the same week cannot be sent twice.
    */
+  private async sendWeeklyToSubscriber(sub: { userId: string }, weekStart: string, startIso: string, endIso: string): Promise<'sent' | 'skipped' | 'failed'> {
+    const { preferences, deleted, notificationLog, practice, notifications } = this.deps;
+    const userId = sub.userId;
+    if (deleted.isDeleted(userId)) return 'skipped';
+    const pref = preferences.get(userId);
+    if (pref && !pref.pushEnabled) return 'skipped';
+    if (notificationLog.existsSent(userId, 'weekly', weekStart)) return 'skipped';
+    const all = practice.attemptsInWindow(userId, startIso, endIso);
+    const total = all.length;
+    const correct = all.filter((a) => a.correct).length;
+    const rate = total === 0 ? 0 : Math.round((correct / total) * 1000) / 10;
+    const progress = practice.quickProgress(userId);
+    const body = `上周答题 ${total} 题，正确率 ${rate}%，连续打卡 ${progress.streakDays} 天，到期 ${progress.dueCount} 题`;
+    const res = await notifications.send(
+      { userId, kind: 'weekly', title: '上周学习周报', body, link: '/learn' },
+      { actor: 'scheduler', audit: false, businessDate: weekStart },
+    );
+    if (res.status === 'sent') return 'sent';
+    if (res.status === 'skipped') return 'skipped';
+    return 'failed';
+  }
+
   async runWeekly(): Promise<RunResult> {
-    const { config, preferences, deleted, notificationLog, subscriptions } = this.deps;
+    const { config, subscriptions } = this.deps;
     const now = config.clock.now();
     const localDate = businessDate(now, config.timezone);
     const monday = mondayOfLocal(localDate);
@@ -183,23 +216,9 @@ export class Scheduler {
       const endIso = localDayStartUtc(weekEnd, config.timezone);
       for (const sub of subscriptions.all()) {
         if (!sub.enabled || sub.frequency !== 'weekly') { skippedUsers += 1; continue; }
-        const userId = sub.userId;
-        if (deleted.isDeleted(userId)) { skippedUsers += 1; continue; }
-        const pref = preferences.get(userId);
-        if (pref && !pref.pushEnabled) { skippedUsers += 1; continue; }
-        if (notificationLog.existsSent(userId, 'weekly', weekStart)) { skippedUsers += 1; continue; }
-        const all = this.deps.practice.attemptsInWindow(userId, startIso, endIso);
-        const total = all.length;
-        const correct = all.filter((a) => a.correct).length;
-        const rate = total === 0 ? 0 : Math.round((correct / total) * 1000) / 10;
-        const progress = this.deps.practice.quickProgress(userId);
-        const body = `上周答题 ${total} 题，正确率 ${rate}%，连续打卡 ${progress.streakDays} 天，到期 ${progress.dueCount} 题`;
-        const res = await this.deps.notifications.send(
-          { userId, kind: 'weekly', title: '上周学习周报', body, link: '/learn' },
-          { actor: 'scheduler', audit: false, businessDate: weekStart },
-        );
-        if (res.status === 'sent') sent += 1;
-        else if (res.status === 'skipped') skippedUsers += 1;
+        const outcome = await this.sendWeeklyToSubscriber(sub, weekStart, startIso, endIso);
+        if (outcome === 'sent') sent += 1;
+        else if (outcome === 'skipped') skippedUsers += 1;
         else failed += 1;
       }
       return { task: 'weekly', sent, skippedUsers, failed };
@@ -233,6 +252,37 @@ export class Scheduler {
       return { task: 'cleanup', sent: 0, skippedUsers: 0, failed: 0 };
     } finally {
       this.busy.delete('cleanup');
+    }
+  }
+
+  /** Scheduled SQLite online backup (enabled when BACKUP_DIR is configured). */
+  async runBackup(): Promise<RunResult> {
+    const { config, runs, audit, backup } = this.deps;
+    if (!backup || !config.backup.dir) return { task: 'backup', skipped: true, reason: 'not_configured', sent: 0, skippedUsers: 0, failed: 0 };
+    const now = config.clock.now();
+    if (businessTime(now, config.timezone) < config.backup.time) return { task: 'backup', skipped: true, reason: 'before_time', sent: 0, skippedUsers: 0, failed: 0 };
+    if (this.busy.has('backup')) return { task: 'backup', skipped: true, reason: 'in_flight', sent: 0, skippedUsers: 0, failed: 0 };
+    const localDate = businessDate(now, config.timezone);
+    this.busy.add('backup');
+    try {
+      const lease = new Date(now.getTime() + config.scheduler.leaseSeconds * 1000).toISOString();
+      const claimed = runs.claim('backup', localDate, now.toISOString(), lease);
+      if (!claimed) {
+        const existing = runs.get('backup', localDate);
+        return { task: 'backup', skipped: true, reason: existing?.status === 'success' ? 'done' : 'in_flight', sent: 0, skippedUsers: 0, failed: 0 };
+      }
+      try {
+        const result = await backup.run(now);
+        runs.finish('backup', localDate, 'success', result, config.clock.now().toISOString());
+        audit.append('scheduler', 'scheduler.backup', 'backup', { localDate, file: result.file, bytes: result.bytes, removed: result.removed }, config.clock.now().toISOString());
+        return { task: 'backup', sent: 0, skippedUsers: 0, failed: 0 };
+      } catch (e) {
+        runs.finish('backup', localDate, 'failed', { error: (e as Error).message }, config.clock.now().toISOString());
+        audit.append('scheduler', 'scheduler.backup.failed', 'backup', { localDate, error: (e as Error).message }, config.clock.now().toISOString());
+        throw e;
+      }
+    } finally {
+      this.busy.delete('backup');
     }
   }
 

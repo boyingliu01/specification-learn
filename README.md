@@ -19,7 +19,7 @@ Node/TypeScript + Fastify + SQLite 后端，Vue 3 + Vite 的 Web SPA（学习页
 - **用户与治理**：后台用户管理（注册/角色/禁用启用/合并/注销数据）、账号注销与恢复（墓碑 + union_id 历史）、审计查询/导出、维护清理（默认 dry-run、审计保留期独立、修订永久保留）
 - **安全**：会话 cookie（HttpOnly/SameSite/Secure）与网关 HMAC 双通道、角色 + `selfOrAdmin`、静态托管防穿越/符号链接、CSP + nosniff、生产启动强制校验密钥、fail-closed 认证
 - **Web SPA**：`#/practice` `#/learn` `#/feynman` `#/recheck/:id` `#/login` + 管理后台 `#/admin`（题库/用户/反馈/统计/审计/维护）
-- **工程**：171+ 后端测试、16 web 测试、Playwright 浏览器 e2e（`npm run e2e`）、覆盖率阈值、Docker/Compose、备份/恢复脚本、CI workflow
+- **工程**：212 后端测试、19 web 测试、Playwright 浏览器 e2e（6 条，`npm run e2e`）、覆盖率阈值、Docker/Compose、备份/恢复脚本、OpenAPI 文档（`docs/openapi.yaml`）、Prometheus 指标（`/api/metrics`）、CI workflow
 
 ## 目录结构
 
@@ -74,6 +74,8 @@ npm run e2e               # Playwright 浏览器测试（需要 web 端已安装
 | `BOOTSTRAP_USERS` | `unionId:admin,...` 首次引导管理员/编辑 |
 | `AUDIT_SALT` / `TOMBSTONE_SALT` | 生产必填；测试可用 `ALLOW_INSECURE_SALT=1` |
 | `SCHEDULER_INTERVAL_SECONDS` | 内置调度周期（生产默认 60；0 关闭，改外部 cron 调 `/api/scheduler/run`） |
+| `METRICS_TOKEN` | 可选；`/api/metrics` 的 Bearer 抓取令牌（不设则用管理员会话/网关） |
+| `BACKUP_DIR` / `BACKUP_TIME` / `BACKUP_RETENTION_DAYS` | 可选；设置后内置调度每日自动备份 SQLite（默认 03:00 后、保留 7 天） |
 | `PUSH_TIME` | 每日默认推送时间（默认 `09:00`） |
 | `MAINTENANCE_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | 业务/审计保留天数（默认 365/180，带上下限校验） |
 | `DINGTALK_WEBHOOK` | 钉钉群机器人通知（不配用 LogNotifier） |
@@ -98,7 +100,10 @@ curl -fsS http://127.0.0.1:3000/api/health
 npm run backup -- ./learn.db ./backups      # 或 node scripts/backup-db.mjs <db> <outDir>
 node scripts/restore-db.mjs <backup.db> <target.db>   # 停服后执行
 node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
+npm run smoke:dingtalk                      # 可选：真实钉钉凭据联调（需配置 DINGTALK_* 环境变量）
 ```
+
+设置 `BACKUP_DIR` 后内置调度器每日自动备份（见环境变量表与部署文档）；也可继续使用上面的备份脚本/外部 cron。
 
 ## 认证模型（摘要）
 
@@ -109,7 +114,8 @@ node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
 ## 文档
 
 - [docs/02-题库生产与样例.md](docs/02-题库生产与样例.md) — 题库生产指南（YAML 样例）
-- [docs/03-部署与运维.md](docs/03-部署与运维.md) — 部署、钉钉 OAuth 配置、备份恢复、监控排障
+- [docs/03-部署与运维.md](docs/03-部署与运维.md) — 部署、钉钉 OAuth 配置、备份恢复、指标与告警、监控排障
+- [docs/openapi.yaml](docs/openapi.yaml) — OpenAPI 3 接口文档（由测试校验覆盖全部路由）
 - [CONTEXT.md](CONTEXT.md) — 领域词汇与设计原则
 - ADR：[0001](docs/adr/0001-backend-node-fastify-sqlite.md) · [0002](docs/adr/0002-v2-push-scheduler-and-privacy.md) · [0003](docs/adr/0003-v3-reports-and-privacy-contract.md)
 - [CHANGELOG.md](CHANGELOG.md)

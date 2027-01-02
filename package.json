@@ -1,6 +1,6 @@
 {
   "name": "specification-learn",
-  "version": "0.12.7",
+  "version": "0.12.8",
   "private": true,
   "description": "规范学习助手（Specification Learn）learn-service",
   "type": "module",
@@ -22,7 +22,8 @@
     "typecheck:web": "cd web && node node_modules/typescript/bin/tsc --noEmit",
     "e2e": "npm run build && npm run build:web && cd web && node node_modules/@playwright/test/cli.js test",
     "backup": "node scripts/backup-db.mjs",
-    "restore": "node scripts/restore-db.mjs"
+    "restore": "node scripts/restore-db.mjs",
+    "smoke:dingtalk": "node scripts/dingtalk-smoke.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",

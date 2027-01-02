@@ -1,4 +1,5 @@
 // @no-test-required: route registration glue exercised by API integration tests (test/*.test.ts)
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config.js';
 import type { Db } from '../storage/db.js';
 import type { Notifier } from '../notifier/types.js';
@@ -71,4 +72,28 @@ export interface AppContext {
   recommendService: RecommendService;
   feedbackService: FeedbackService;
   scheduler: Scheduler;
+  metrics: { requests: number; errors: number };
+}
+
+export type CtxHandler = (
+  ctx: AppContext,
+  request: FastifyRequest,
+  reply: FastifyReply,
+) => unknown;
+
+/** Bind the shared AppContext to a top-level route handler. */
+export function withCtx(ctx: AppContext, handler: CtxHandler): (request: FastifyRequest, reply: FastifyReply) => unknown {
+  return (request, reply) => handler(ctx, request, reply);
+}
+
+/** Parse & bound limit/offset query values; returns null when invalid. */
+export function parseListWindow(
+  q: { limit?: string; offset?: string },
+  defaultLimit: number,
+  maxLimit: number,
+): { limit: number; offset: number } | null {
+  const limit = q.limit === undefined ? defaultLimit : Number(q.limit);
+  const offset = q.offset === undefined ? 0 : Number(q.offset);
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit || !Number.isInteger(offset) || offset < 0) return null;
+  return { limit, offset };
 }

@@ -56,6 +56,9 @@ export interface AppConfig {
   dingtalkOauthEnabled?: boolean;
   /** Static web dir (proxy: web/dist). Served only when the directory exists. */
   staticDir?: string;
+  /** Optional bearer token for GET /api/metrics (Prometheus scraping). */
+  metricsToken?: string;
+  backup: { dir?: string; time: string; retentionDays: number };
   maintenanceRetentionDays: number;
   auditRetentionDays: number;
   /** Embedded browser auth (DingTalk OAuth session cookie + dev login). Optional; gateway signing still works. */
@@ -194,6 +197,14 @@ function envPaths(env: NodeJS.ProcessEnv): { dbPath: string; staticDir: string }
   return { dbPath: env.DB_PATH ?? './learn.db', staticDir: env.WEB_DIR ?? './web/dist' };
 }
 
+function envBackup(env: NodeJS.ProcessEnv): AppConfig['backup'] {
+  return {
+    dir: env.BACKUP_DIR || undefined,
+    time: env.BACKUP_TIME || '03:00',
+    retentionDays: parseBoundedDays('BACKUP_RETENTION_DAYS', env.BACKUP_RETENTION_DAYS, 7, 1, 365),
+  };
+}
+
 function envRetention(env: NodeJS.ProcessEnv): { maintenanceRetentionDays: number; auditRetentionDays: number } {
   return {
     maintenanceRetentionDays: parseBoundedDays('MAINTENANCE_RETENTION_DAYS', env.MAINTENANCE_RETENTION_DAYS, 365, 90, 3650),
@@ -219,6 +230,8 @@ function envBaseConfig(env: NodeJS.ProcessEnv, timezone: string, allowInsecure: 
     dingtalkOauthEnabled: env.DINGTALK_OAUTH_ENABLED === '1',
     ...envPaths(env),
     ...envRetention(env),
+    metricsToken: env.METRICS_TOKEN || undefined,
+    backup: envBackup(env),
     auth: buildAuthConfig(env),
     limits: DEFAULT_LIMITS,
   };
