@@ -121,6 +121,6 @@ describe('users / identity resolution (v5)', () => {
     const list = await inject(ctx, { method: 'GET', url: '/api/questions?status=draft', user: 'admin', role: 'admin' });
     expect(list.json().total).toBe(60);
     const mk = await inject(ctx, { method: 'GET', url: '/api/questions?must_know=true', user: 'admin', role: 'admin' });
-    expect(mk.json().total).toBeGreaterThanOrEqual(10);
+    expect(mk.json().total).toBe(0);
   });
 });

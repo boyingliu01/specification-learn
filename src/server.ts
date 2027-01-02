@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { requireSecrets } from './config.js';
 import { startSchedulerLoop } from './scheduler/loop.js';
+import { startDingTalkStream } from './notifier/dingtalk-stream.js';
 
 // Production startup must have real salts; tests inject them via config overrides.
 requireSecrets();
@@ -14,7 +15,7 @@ if (process.env.NODE_ENV === 'production' && process.env.HOST && process.env.HOS
   console.warn('[learn-service] production HOST should bind loopback/internal VIP behind the gateway');
 }
 
-const { app, scheduler } = buildApp();
+const { app, scheduler, chat, config } = buildApp();
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
 const hasSecret = Boolean(process.env.GATEWAY_SECRET);
@@ -31,6 +32,23 @@ if (Number.isFinite(intervalSeconds) && intervalSeconds > 0) {
   });
   app.addHook('onClose', async () => { loop.stop(); });
   console.log(`[learn-service] in-process scheduler enabled every ${intervalSeconds}s`);
+}
+
+if (config.dingtalk.streamEnabled) {
+  const appKey = config.dingtalk.appKey;
+  const appSecret = config.dingtalk.appSecret;
+  if (appKey && appSecret) {
+    const stream = startDingTalkStream({
+      clientId: appKey,
+      clientSecret: appSecret,
+      onMessage: (message) => chat.handleInbound(message),
+      onError: (error) => console.error('[learn-service] DingTalk Stream error:', error),
+    });
+    app.addHook('onClose', async () => { stream.stop(); });
+    console.log('[learn-service] DingTalk Stream inbound enabled');
+  } else {
+    console.warn('[learn-service] DINGTALK_STREAM_ENABLED=1 but robot app credentials are missing; Stream not started');
+  }
 }
 
 app.listen({ host, port }).then((addr) => {

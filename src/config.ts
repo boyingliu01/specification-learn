@@ -47,6 +47,8 @@ export interface AppConfig {
     appKey?: string;
     appSecret?: string;
     robotCode?: string;
+    /** Open a DingTalk Stream inbound connection (dedicated robot; single consumer). */
+    streamEnabled?: boolean;
   };
   /** Bootstrap users (userId → role) used when no users row exists; env BOOTSTRAP_USERS "uid:role,...". */
   bootstrapUsers: Record<string, string>;
@@ -225,7 +227,7 @@ function envBaseConfig(env: NodeJS.ProcessEnv, timezone: string, allowInsecure: 
     feynman: DEFAULT_FEYNMAN,
     scheduler: envScheduler(env),
     recheck: DEFAULT_RECHECK,
-    dingtalk: { webhook: env.DINGTALK_WEBHOOK, timeoutMs: 5000, ...dingtalkAppEnv(env) },
+    dingtalk: { webhook: env.DINGTALK_WEBHOOK, timeoutMs: 5000, ...dingtalkAppEnv(env), streamEnabled: env.DINGTALK_STREAM_ENABLED === '1' },
     bootstrapUsers: parseBootstrapUsers(env.BOOTSTRAP_USERS),
     llmEndpoint: env.LLM_ENDPOINT,
     llmFetch: undefined,

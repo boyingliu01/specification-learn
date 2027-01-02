@@ -96,6 +96,24 @@ export class DingTalkAppNotifier {
     throw new Error('getbyunionid: retries exhausted');
   }
 
+  /** Resolve a DingTalk staff userid (inbound senderStaffId) back to our unionId user_id. */
+  async resolveUnionId(staffUserId: string): Promise<string | undefined> {
+    try {
+      const token = await this.getAccessToken();
+      const res = await this.request(`${this.baseOapi}/topapi/v2/user/get?access_token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userid: staffUserId }),
+      });
+      if (!res.ok) return undefined;
+      const body = (await res.json()) as { errcode?: number; result?: { unionid?: string } };
+      if (body.errcode !== undefined && body.errcode !== 0) return undefined;
+      return body.result?.unionid || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async tryResolveUserId(unionId: string): Promise<
     { ok: true; userId?: string } | { ok: false; error: string; authFailure?: boolean; retryable?: boolean }
   > {

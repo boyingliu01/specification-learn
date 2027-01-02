@@ -94,17 +94,21 @@ describe('question feedback (v4)', () => {
     expect(ctx.db.prepare("SELECT COUNT(*) AS c FROM question_feedback WHERE question_id = 'draft-2'").get()).toEqual({ c: 0 });
   });
 
-  it('seed imports 4 drafts idempotently; admin only', async () => {
+  it('seed imports 7 Java must-know drafts idempotently; admin only', async () => {
     const forbidden = await inject(ctx, { method: 'POST', url: '/api/questions/seed', user: 'u1', role: 'learner' });
     expect(forbidden.statusCode).toBe(403);
     const s1 = await inject(ctx, { method: 'POST', url: '/api/questions/seed', user: 'admin', role: 'admin' });
     expect(s1.statusCode).toBe(200);
-    expect(s1.json().imported + s1.json().skipped).toBe(4);
+    expect(s1.json().imported + s1.json().skipped).toBe(7);
     const s2 = await inject(ctx, { method: 'POST', url: '/api/questions/seed', user: 'admin', role: 'admin' });
     expect(s2.json().imported).toBe(0);
-    expect(s2.json().skipped).toBe(4);
+    expect(s2.json().skipped).toBe(7);
     const list = await inject(ctx, { method: 'GET', url: '/api/questions?status=draft', user: 'admin', role: 'admin' });
     expect(list.json().questions.every((q: any) => q.status === 'draft')).toBe(true);
+    const seeded = list.json().questions.filter((q: any) => String(q.id).startsWith('java-'));
+    expect(seeded).toHaveLength(7);
+    expect(seeded.every((q: any) => q.mustKnow === true)).toBe(true);
+    expect(seeded.every((q: any) => q.dimension === 'Java编码规范')).toBe(true);
   });
 
   it('audit action filter and limit validation', async () => {

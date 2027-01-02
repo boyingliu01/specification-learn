@@ -247,6 +247,18 @@ export function migrate(db: Db): void {
       created_at TEXT NOT NULL,
       PRIMARY KEY (task_id, user_id, question_id)
     );
+    CREATE TABLE IF NOT EXISTS chat_session (
+      user_id TEXT PRIMARY KEY,
+      state_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS chat_inbound_event (
+      message_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
   // Idempotent column additions
   try {

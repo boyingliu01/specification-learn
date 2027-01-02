@@ -46,5 +46,5 @@ layers:
     description: "Application composition and preHandler authentication."
   server:
     patterns: ["src/server.ts"]
-    allowedImports: ["app", "config", "scheduler", "server"]
+    allowedImports: ["app", "config", "notifier", "scheduler", "server"]
     description: "Process entrypoint."

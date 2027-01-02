@@ -4,6 +4,7 @@ import type { NotificationService } from '../services/notification-service.js';
 import { dailyQuestionMessage, reminderMessage, recheckMessage } from '../notifier/template.js';
 import type { PracticeService } from '../services/practice-service.js';
 import type { BackupService } from '../services/backup-service.js';
+import type { ChatService } from '../services/chat-service.js';
 import type {
   SchedulerRunRepository, UserPreferenceRepository, ExamPassRepository, ExamDrawRepository,
   RecheckScheduleRepository, RecheckRepository, QuestionRepository, AuditRepository, MemoryRepository,
@@ -30,6 +31,7 @@ export interface SchedulerDeps {
   subscriptions?: import('../storage/repositories.js').ReportSubscriptionRepository;
   maintenance?: import('../services/maintenance-service.js').MaintenanceService;
   backup?: BackupService;
+  chat?: ChatService;
 }
 
 export interface RunResult {
@@ -99,8 +101,10 @@ export class Scheduler {
         if (!question) { skippedUsers += 1; continue; }
         const msg = dailyQuestionMessage(pref.userId, question, today);
         const res = await this.deps.notifications.send({ userId: msg.userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false });
-        if (res.status === 'sent') sent += 1;
-        else if (res.status === 'skipped') skippedUsers += 1;
+        if (res.status === 'sent') {
+          this.deps.chat?.startDaily(pref.userId, question.id);
+          sent += 1;
+        } else if (res.status === 'skipped') skippedUsers += 1;
         else failed += 1;
       }
       return { task: 'daily', sent, skippedUsers, failed };
@@ -137,22 +141,39 @@ export class Scheduler {
     return chosen.map((q) => q.id);
   }
 
+  private recheckEligible(localMonth: string, userId: string): boolean {
+    if (this.deps.deleted.isDeleted(userId)) return false;
+    if (this.deps.draws.activeFor(localMonth, userId)) return false;
+    return this.deps.draws.countForMonth(localMonth, userId) < this.deps.config.recheck.maxDrawsPerMonth;
+  }
+
+  private async sendRecheckMessage(
+    userId: string, taskId: number, questionIds: string[],
+  ): Promise<'sent' | 'skipped' | 'failed'> {
+    const firstQuestion = this.deps.questions.get(questionIds[0] ?? '');
+    const msg = recheckMessage(userId, questionIds.length, taskId, firstQuestion);
+    const res = await this.deps.notifications.send(
+      { userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false },
+    );
+    if (res.status === 'sent') {
+      this.deps.chat?.startRecheck(userId, taskId, questionIds);
+      return 'sent';
+    }
+    if (res.status === 'skipped') return 'skipped';
+    return 'failed';
+  }
+
   private async processRecheckUser(localMonth: string, userId: string, now: Date): Promise<'sent' | 'skipped' | 'failed'> {
-    const { config, draws, rechecks, notifications } = this.deps;
-    if (this.deps.deleted.isDeleted(userId)) return 'skipped';
-    if (draws.activeFor(localMonth, userId)) return 'skipped';
-    if (draws.countForMonth(localMonth, userId) >= config.recheck.maxDrawsPerMonth) return 'skipped';
+    const { draws, rechecks } = this.deps;
+    if (!this.recheckEligible(localMonth, userId)) return 'skipped';
     const questionIds = this.pickRecheckQuestions(localMonth, userId);
     if (questionIds.length === 0) return 'skipped';
     const drawId = draws.insert(localMonth, userId, questionIds, now.toISOString());
     if (drawId === null) return 'skipped';
     const taskId = rechecks.insert({ userId, scheduledAt: now.toISOString(), status: 'pending', questionIds, createdAt: now.toISOString() });
-    const msg = recheckMessage(userId, questionIds.length, taskId);
-    const res = await notifications.send({ userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false });
-    if (res.status === 'sent') return 'sent';
-    if (res.status === 'skipped') return 'skipped';
-    if (res.error === 'retry_exhausted' || res.status === 'failed') draws.setStatus(drawId, 'invalid');
-    return 'failed';
+    const outcome = await this.sendRecheckMessage(userId, taskId, questionIds);
+    if (outcome === 'failed') draws.setStatus(drawId, 'invalid');
+    return outcome;
   }
 
   async runRecheck(): Promise<RunResult> {

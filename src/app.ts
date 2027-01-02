@@ -10,7 +10,7 @@ import {
   NotificationLogRepository, UserPreferenceRepository, FeynmanRepository, ExamPassRepository,
   ExamDrawRepository, RecheckScheduleRepository, SchedulerRunRepository, FeedbackRepository,
   UserRepository, LearningSessionRepository, UnionHistoryRepository, AssistJobRepository, RecheckGradeRepository,
-  QuestionRevisionRepository, ReportSubscriptionRepository,
+  QuestionRevisionRepository, ReportSubscriptionRepository, ChatSessionRepository, ChatInboundEventRepository,
 } from './storage/repositories.js';
 import { QuestionService } from './services/question-service.js';
 import { PracticeService } from './services/practice-service.js';
@@ -29,6 +29,7 @@ import { RecheckGradingService } from './services/recheck-grading.js';
 import { HeuristicReviewer, LlmReviewer } from './services/feynman-reviewer.js';
 import { Scheduler } from './scheduler/scheduler.js';
 import { BackupService } from './services/backup-service.js';
+import { ChatService } from './services/chat-service.js';
 import { LogNotifier } from './notifier/log-notifier.js';
 import { DingTalkNotifier } from './notifier/dingtalk.js';
 import { DingTalkAppNotifier } from './notifier/dingtalk-app.js';
@@ -57,7 +58,7 @@ declare module 'fastify' {
 
 const PUBLIC_ROUTES = new Set(['GET /api/health']);
 
-export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; notifier: Notifier; scheduler: Scheduler } {
+export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; notifier: Notifier; scheduler: Scheduler; chat: ChatService; config: AppConfig } {
   const base = envConfig();
   const config: AppConfig = { ...base, ...deps.config };
   const db = deps.db ?? openDb(config.dbPath);
@@ -85,6 +86,8 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const revisionRepo = new QuestionRevisionRepository(db);
   const subscriptionRepo = new ReportSubscriptionRepository(db);
   const sessionRepo = new LearningSessionRepository(db);
+  const chatSessions = new ChatSessionRepository(db);
+  const chatInboundEvents = new ChatInboundEventRepository(db);
   const userService = new UserService({ users: userRepo, deleted, attempts, memory, examPasses, audit, config, db, unionHistory, hmacTombstone: (v: string) => hmacUser(config.tombstoneSalt, v) });
   const sessionService = new SessionService({ sessions: sessionRepo, config });
   const recheckGrading = new RecheckGradingService({ rechecks, questions, attempts, draws, examPasses, audit, grades: recheckGrades, config });
@@ -128,6 +131,11 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const statsService = new StatsService(attempts, questions, memory, config.clock, config.limits.aggregateMinUsers, config.timezone, deleted);
   const recheckService = new RecheckService(rechecks, questions, audit, config.clock);
   const notifications = new NotificationService({ notifier, log: notificationLog, preferences, audit, deleted, config });
+  const chatService = new ChatService({
+    config, questions, practice: practiceService, rechecks, recheckGrading, recheckGrades,
+    sessions: chatSessions, events: chatInboundEvents, users: userRepo, userService, notifier, audit,
+    resolveUnionId: dingTalkApp ? (staffUserId) => dingTalkApp.resolveUnionId(staffUserId) : undefined,
+  });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
   const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, recheckDraws: { byLocalMonth: (m: string) => draws.byLocalMonth(m).map((d) => ({ userId: d.userId, status: d.status })) }, config });
   const maintenanceService = new MaintenanceService({ db, config });
@@ -138,7 +146,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const scheduler = new Scheduler({
     config, notifications, practice: practiceService, runs: schedulerRuns, preferences, examPasses, draws,
     schedules, rechecks, questions, audit, memory, deleted, notificationLog, idempotency, nonces,
-    subscriptions: subscriptionRepo, maintenance: maintenanceService, backup: backupService,
+    subscriptions: subscriptionRepo, maintenance: maintenanceService, backup: backupService, chat: chatService,
   });
 
   const app = Fastify({ logger: false, bodyLimit: config.limits.importMaxBytes });
@@ -179,7 +187,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     return reply.code(status >= 400 && status < 600 ? status : 500).send({ error: error.message });
   });
 
-  return { app, db, notifier, scheduler };
+  return { app, db, notifier, scheduler, chat: chatService, config };
 }
 
 function createBackupService(db: Db, config: AppConfig): BackupService | undefined {

@@ -17,6 +17,7 @@ Node/TypeScript + Fastify + SQLite 后端，Vue 3 + Vite 的 Web SPA（学习页
 - **反馈**：学员对题反馈、复审队列、处置、反馈列表
 - **统计与报告**：概览、维度、必考、最难题、遗忘曲线、薄弱点、难度分布、抽考月度、个人/组织月度报告 + CSV 导出（隐私/最小样本口径保护）
 - **通知与调度**：每日一题、到期提醒、周报（上一 ISO 周、本地时区边界、同周幂等）、钉钉 notifier；**进程内调度循环**（生产默认 60s，无需外部 cron）+ 后台维护页手动触发与运行记录
+- **钉钉会话学习**：设置 `DINGTALK_STREAM_ENABLED=1` 后打开钉钉 Stream 入站（专用机器人），可直接在 1:1 会话里回复答案完成每日一练/抽考，支持「今日一练」「下一题」「抽考」「出处」「我的进度」「帮助」等命令；内置种子题为 Java 编码规范必考题（JAVA-0015/0023/0045/0054/0115/0116/0117）
 - **用户与治理**：后台用户管理（注册/角色/禁用启用/合并/注销数据）、账号注销与恢复（墓碑 + union_id 历史）、审计查询/导出、维护清理（默认 dry-run、审计保留期独立、修订永久保留）
 - **安全**：会话 cookie（HttpOnly/SameSite/Secure）与网关 HMAC 双通道、角色 + `selfOrAdmin`、静态托管防穿越/符号链接、CSP + nosniff、生产启动强制校验密钥、fail-closed 认证
 - **Web SPA**：`#/practice` `#/learn` `#/feynman` `#/recheck/:id` `#/login` + 管理后台 `#/admin`（题库/用户/反馈/统计/审计/维护）
@@ -80,7 +81,8 @@ npm run e2e               # Playwright 浏览器测试（需要 web 端已安装
 | `PUSH_TIME` | 每日默认推送时间（默认 `09:00`） |
 | `MAINTENANCE_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` | 业务/审计保留天数（默认 365/180，带上下限校验） |
 | `DINGTALK_WEBHOOK` | 钉钉群机器人通知（不配用 LogNotifier） |
-| `DINGTALK_APP_KEY` / `DINGTALK_APP_SECRET` / `DINGTALK_ROBOT_CODE` | 钉钉内部应用机器人通知（可复用现有机器人；只做出站 1:1，需 `Robot.SingleChat.ReadWrite` 与通讯录查询权限；未配则回退 webhook/LogNotifier） |
+| `DINGTALK_APP_KEY` / `DINGTALK_APP_SECRET` / `DINGTALK_ROBOT_CODE` | 钉钉内部应用机器人通知（可复用现有机器人；需 `Robot.SingleChat.ReadWrite` 与通讯录查询权限；未配则回退 webhook/LogNotifier） |
+| `DINGTALK_STREAM_ENABLED` | 设为 `1` 时开启钉钉 Stream 入站会话学习（专用机器人，只能有一个后端消费者；需机器人应用凭据） |
 | `LLM_ENDPOINT` | 费曼 assist 的 LLM 端点（不配用启发式） |
 
 ## 部署

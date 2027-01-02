@@ -1,19 +1,14 @@
 import type { Question } from '../domain/question.js';
 import type { NotificationMessage } from './types.js';
+import { renderQuestionBody } from './chat-format.js';
 
 /** Learner-facing daily question card. MUST NOT contain answer/explanation. */
 export function dailyQuestionMessage(userId: string, q: Question, _businessDate: string): NotificationMessage {
-  const options = (q.options ?? []).map((o) => `- ${o}`).join('\n');
-  const body = [
-    `**${q.prompt}**`,
-    options ? `\n${options}` : '',
-    `\n依据规范：${q.source}${q.sourceUrl ? `\n规范原文：${q.sourceUrl}` : ''}`,
-  ].join('\n');
   return {
     userId,
     kind: 'daily',
     title: q.mustKnow ? '每日一练 · 必考' : '每日一练',
-    body,
+    body: renderQuestionBody(q, { prefix: q.mustKnow ? '【每日一练 · 必考】' : '【每日一练】' }),
     link: `/#/practice?question=${q.id}`,
   };
 }
@@ -28,12 +23,18 @@ export function reminderMessage(userId: string, dueCount: number): NotificationM
   };
 }
 
-export function recheckMessage(userId: string, count: number, taskId?: number | string): NotificationMessage {
+export function recheckMessage(
+  userId: string, count: number, taskId?: number | string, firstQuestion?: Question,
+): NotificationMessage {
+  const intro = `请完成 ${count} 道规范小测（约 2 分钟），结果用于你的个人学习记录。`;
+  const body = firstQuestion
+    ? `${intro}\n\n${renderQuestionBody(firstQuestion, { prefix: `【规范抽考 第 1/${count} 题】`, allowSkip: false })}\n\n回复答案开始作答；回复「抽考」可重新查看当前题。`
+    : `${intro}\n\n回复「抽考」开始作答；也可点击链接在网页作答。`;
   return {
     userId,
     kind: 'recheck',
     title: '规范抽考',
-    body: `请完成 ${count} 道规范小测（约 2 分钟），结果用于你的个人学习记录。`,
+    body,
     link: taskId !== undefined ? `/#/recheck/${taskId}` : '/#/learn',
   };
 }

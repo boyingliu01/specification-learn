@@ -4,6 +4,7 @@ import type { MemoryState } from '../domain/sm2.js';
 
 export * from './governance-repositories.js';
 export * from './question-revision-repository.js';
+export * from './chat-repositories.js';
 
 function rowToQuestion(r: any): Question {
   return {
@@ -712,6 +713,11 @@ export class UserRepository {
   getByUnion(unionId: string): UserRecord | undefined {
     const r = this.db.prepare('SELECT * FROM users WHERE union_id = ?').get(unionId) as any;
     return r ? rowToUser(r) : undefined;
+  }
+
+  findByDingtalkUserId(dingtalkUserId: string): string | undefined {
+    const r = this.db.prepare('SELECT user_id FROM users WHERE dingtalk_userid = ?').get(dingtalkUserId) as { user_id?: string } | undefined;
+    return r?.user_id;
   }
 
   insert(u: { userId: string; unionId: string; role: string; status?: string; at: string }): UserRecord {
