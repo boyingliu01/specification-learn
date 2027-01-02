@@ -22,9 +22,16 @@
       </div>
       <h3>{{ question.prompt }}</h3>
       <div v-if="question.options" class="options">
-        <label v-for="opt in question.options" :key="opt">
-          <input type="radio" :value="opt" v-model="answer" /> {{ opt }}
-        </label>
+        <template v-if="question.type === 'multi'">
+          <label v-for="opt in question.options" :key="opt">
+            <input type="checkbox" :value="opt" v-model="multiAnswers" /> {{ opt }}
+          </label>
+        </template>
+        <template v-else>
+          <label v-for="opt in question.options" :key="opt">
+            <input type="radio" :value="opt" v-model="answer" /> {{ opt }}
+          </label>
+        </template>
       </div>
       <div v-else-if="question.type === 'ordering' && orderItems.length" class="ordering">
         <p class="meta">请调整到正确顺序后提交：</p>
@@ -69,11 +76,13 @@ const loading = ref(false);
 const error = ref('');
 const question = ref<any>(null);
 const answer = ref('');
+const multiAnswers = ref<string[]>([]);
 const orderItems = ref<string[]>([]);
 const submitting = ref(false);
 const canSubmit = computed(() => {
   if (!question.value) return false;
   if (question.value.type === 'ordering') return orderItems.value.length >= 2;
+  if (question.value.type === 'multi') return multiAnswers.value.length > 0;
   return Boolean(answer.value);
 });
 const result = ref<any>(null);
@@ -88,6 +97,7 @@ async function loadRecommend() {
 function initQuestion(q: any) {
   question.value = q ?? null;
   answer.value = '';
+  multiAnswers.value = [];
   orderItems.value = q?.type === 'ordering' ? [...(q.items ?? [])] : [];
 }
 function pick(r: any) {
@@ -123,7 +133,9 @@ async function load() {
 }
 async function submit() {
   if (!question.value || !canSubmit.value) return;
-  const submitted = question.value.type === 'ordering' ? [...orderItems.value] : answer.value;
+  const submitted = question.value.type === 'ordering'
+    ? [...orderItems.value]
+    : question.value.type === 'multi' ? [...multiAnswers.value] : answer.value;
   submitting.value = true;
   try {
     result.value = await api.post<any>('/api/practice/attempts', { question_id: question.value.id, answer: submitted, source: source.value }, { 'idempotency-key': newIdempotencyKey() });

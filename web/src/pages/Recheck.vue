@@ -31,6 +31,9 @@
             </li>
           </ol>
         </div>
+        <template v-else-if="q.type === 'multi'">
+          <label v-for="opt in q.options ?? []" :key="opt"><input type="checkbox" :value="opt" v-model="multiState[q.id]" /> {{ opt }}</label>
+        </template>
         <template v-else>
           <label v-for="opt in q.options ?? []" :key="opt"><input type="radio" :value="opt" v-model="answers[q.id]" /> {{ opt }}</label>
         </template>
@@ -48,6 +51,7 @@ import { typeLabel } from '../labels.js';
 const props = defineProps<{ params: Record<string, string> }>();
 const questions = ref<any[]>([]); const missing = ref<string[]>([]); const answers = reactive<Record<string, string | string[]>>({});
 const orderState = reactive<Record<string, string[]>>({});
+const multiState = reactive<Record<string, string[]>>({});
 const result = ref<any>(null); const error = ref(''); const nullTask = ref(false);
 onMounted(load);
 async function load() {
@@ -57,6 +61,7 @@ async function load() {
     missing.value = r.missing ?? [];
     for (const q of questions.value) {
       if (q.type === 'ordering') orderState[q.id] = [...(q.items ?? [])];
+      if (q.type === 'multi') multiState[q.id] = [];
     }
     if (questions.value.length === 0) nullTask.value = true;
   } catch (e: any) { error.value = e.message; }
@@ -79,7 +84,9 @@ async function submit() {
   try {
     const list = questions.value.map((q) => ({
       question_id: q.id,
-      answer: q.type === 'ordering' ? (orderState[q.id] ?? []) : (answers[q.id] ?? ''),
+      answer: q.type === 'ordering'
+        ? (orderState[q.id] ?? [])
+        : q.type === 'multi' ? (multiState[q.id] ?? []) : (answers[q.id] ?? ''),
     }));
     await api.post<any>(`/api/recheck/${props.params.id}/attempts`, { answers: list });
     await reload();

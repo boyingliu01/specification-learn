@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.13] - 2027-01-02
+
+### Fixed
+- 多选题作答 UI：Practice 与 Recheck 页面改为复选框多选并提交数组答案（与后端 multi 判分契约一致）；补充 Playwright 用例
+
 ## [0.12.12] - 2027-01-02
 
 ### Fixed

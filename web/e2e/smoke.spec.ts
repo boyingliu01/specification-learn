@@ -163,3 +163,27 @@ test('learner: sees source link before answering and can reorder an ordering que
   await page.getByRole('button', { name: '提交', exact: true }).click();
   await expect(page.locator('.ok')).toContainText('答对了');
 });
+
+test('learner: can select multiple answers on a multi-select question', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-multi', type: 'multi', dimension: '数据安全', difficulty: 2,
+      prompt: 'E2E 多选题：以下哪些做法符合规范？',
+      options: ['A: 使用受控密钥管理', 'B: 通过即时通讯发送密码', 'C: 定期轮换凭据'],
+      answer: ['A: 使用受控密钥管理', 'C: 定期轮换凭据'],
+      explanation: '凭据应受控管理并定期轮换', source: 'E2E 规范 §7', tags: ['e2e'], must_know: true,
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-multi/publish', { data: {} })).status()).toBe(200);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/practice?question=e2e-q-multi');
+  const prompt = page.getByText('E2E 多选题：以下哪些做法符合规范？');
+  await prompt.waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('label', { hasText: 'A: 使用受控密钥管理' }).locator('input').check();
+  await page.locator('label', { hasText: 'C: 定期轮换凭据' }).locator('input').check();
+  await page.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(page.locator('.ok')).toContainText('答对了');
+});
