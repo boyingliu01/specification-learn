@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.9] - 2027-01-02
+
+### Fixed
+- 钉钉真实联调入口适配本机环境：WSL 不能直接执行 dws shim/直连钉钉时，`npm run smoke:dingtalk` 自动经 Windows `cmd.exe` 调用 `%APPDATA%\npm\dws.cmd`，验证 `dws version`、`auth status` 与 `chat bot search`（只读，不自动发送消息）；部署服务器/容器可显式设置 `DINGTALK_SMOKE_MODE=direct` 使用应用凭据做 gettoken/机器人发送冒烟
+- README、部署文档 §4.2 与 `.env.example` 补充 WSL 使用 Windows dws（含 `DWS_WINDOWS_CMD`、`dws auth login`）的说明
+
 ## [0.12.8] - 2027-01-02
 
 ### Changed

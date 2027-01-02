@@ -100,7 +100,7 @@ curl -fsS http://127.0.0.1:3000/api/health
 npm run backup -- ./learn.db ./backups      # 或 node scripts/backup-db.mjs <db> <outDir>
 node scripts/restore-db.mjs <backup.db> <target.db>   # 停服后执行
 node scripts/set-role.mjs <dbPath> <userId> admin     # 引导管理员
-npm run smoke:dingtalk                      # 可选：真实钉钉凭据联调（需配置 DINGTALK_* 环境变量）
+npm run smoke:dingtalk                      # 可选：真实钉钉联调（WSL 走 Windows dws；服务器直连需 DINGTALK_* 凭据）
 ```
 
 设置 `BACKUP_DIR` 后内置调度器每日自动备份（见环境变量表与部署文档）；也可继续使用上面的备份脚本/外部 cron。
