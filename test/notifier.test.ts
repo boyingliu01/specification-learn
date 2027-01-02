@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LogNotifier } from '../src/notifier/log-notifier.js';
 import { DingTalkNotifier } from '../src/notifier/dingtalk.js';
-import { dailyQuestionMessage } from '../src/notifier/template.js';
+import { dailyQuestionMessage, reminderMessage, recheckMessage } from '../src/notifier/template.js';
 import type { Question } from '../src/domain/question.js';
 import { validateLink } from '../src/http/link.js';
 
@@ -27,7 +27,21 @@ describe('notifier', () => {
     expect(msg.body).toContain(q.prompt);
     expect(msg.body).not.toContain(q.explanation);
     expect(JSON.stringify(msg)).not.toContain('"answer"');
-    expect(msg.link?.startsWith('/')).toBe(true);
+    expect(msg.link).toBe('/#/practice?question=q-1');
+  });
+
+  it('uses hash deep links and targets the created recheck task', () => {
+    expect(reminderMessage('u1', 2).link).toBe('/#/practice');
+    expect(recheckMessage('u1', 3, 12).link).toBe('/#/recheck/12');
+    expect(recheckMessage('u1', 3).link).toBe('/#/learn');
+    expect(validateLink(recheckMessage('u1', 3, 12).link!).ok).toBe(true);
+    expect(validateLink('/#/practice?question=q-1').ok).toBe(true);
+  });
+
+  it('DingTalk webhook renders clickable absolute links when publicBaseUrl is set', () => {
+    const n = new DingTalkNotifier({ webhook: 'https://example.test/hook', publicBaseUrl: 'https://learn.example.com/' });
+    const payload = n.buildPayload({ userId: 'u1', kind: 'daily', title: 'T', body: 'B', link: '/#/practice?question=q-1' }) as { markdown: { text: string } };
+    expect(payload.markdown.text).toContain('https://learn.example.com/#/practice?question=q-1');
   });
 
   it('DingTalk builds markdown payload and succeeds on errcode 0', async () => {

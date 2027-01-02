@@ -5,6 +5,7 @@ export interface DingTalkOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   retries?: number;
+  publicBaseUrl?: string;
 }
 
 /** DingTalk webhook (group robot / work notification gateway) client. */
@@ -20,9 +21,15 @@ export class DingTalkNotifier implements Notifier {
     this.retries = opts.retries ?? 2;
   }
 
+  private absoluteLink(link: string): string {
+    if (!this.opts.publicBaseUrl || !link.startsWith('/')) return link;
+    return `${this.opts.publicBaseUrl.replace(/\/+$/, '')}${link}`;
+  }
+
   buildPayload(msg: NotificationMessage): Record<string, unknown> {
     const escape = (v: string) => v.replace(/[\[\]()<>]/g, (m) => `\\${m}`);
-    const text = `### ${escape(msg.title)}\n\n${escape(msg.body)}`;
+    const link = msg.link ? `\n\n${escape(this.absoluteLink(msg.link))}` : '';
+    const text = `### ${escape(msg.title)}\n\n${escape(msg.body)}${link}`;
     return {
       msgtype: 'markdown',
       markdown: { title: escape(msg.title), text },

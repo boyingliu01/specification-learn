@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.10] - 2027-01-02
+
+### Fixed
+- 钉钉内部应用机器人解析 unionId：真实联调发现 `topapi/v2/user/getbyunionid` 在钉钉侧为非法 ApiName（errcode 22），改为实际有效的 `topapi/user/getbyunionid`（同一应用凭据下返回 userid），并补充回归断言；更新部署文档
+- 端到端联调修复通知深链：模板链接改为前端实际支持的 hash 路由（`/#/practice?question=...`、`/#/learn`、`/#/recheck/<taskId>`），抽考消息链接到具体任务，Web 路由支持 query 参数，Practice 支持 `?question=` 直达题目；新增可选 `PUBLIC_BASE_URL` 让钉钉消息里的链接可点击（默认相对路径）；补充单测与 Playwright 深链用例
+
 ## [0.12.9] - 2027-01-02
 
 ### Fixed

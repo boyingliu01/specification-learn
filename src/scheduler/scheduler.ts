@@ -146,8 +146,8 @@ export class Scheduler {
     if (questionIds.length === 0) return 'skipped';
     const drawId = draws.insert(localMonth, userId, questionIds, now.toISOString());
     if (drawId === null) return 'skipped';
-    rechecks.insert({ userId, scheduledAt: now.toISOString(), status: 'pending', questionIds, createdAt: now.toISOString() });
-    const msg = recheckMessage(userId, questionIds.length);
+    const taskId = rechecks.insert({ userId, scheduledAt: now.toISOString(), status: 'pending', questionIds, createdAt: now.toISOString() });
+    const msg = recheckMessage(userId, questionIds.length, taskId);
     const res = await notifications.send({ userId, kind: msg.kind, title: msg.title, body: msg.body, link: msg.link }, { audit: false });
     if (res.status === 'sent') return 'sent';
     if (res.status === 'skipped') return 'skipped';
@@ -194,7 +194,7 @@ export class Scheduler {
     const progress = practice.quickProgress(userId);
     const body = `上周答题 ${total} 题，正确率 ${rate}%，连续打卡 ${progress.streakDays} 天，到期 ${progress.dueCount} 题`;
     const res = await notifications.send(
-      { userId, kind: 'weekly', title: '上周学习周报', body, link: '/learn' },
+      { userId, kind: 'weekly', title: '上周学习周报', body, link: '/#/learn' },
       { actor: 'scheduler', audit: false, businessDate: weekStart },
     );
     if (res.status === 'sent') return 'sent';

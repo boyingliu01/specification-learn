@@ -5,6 +5,7 @@ const ROUTES: { pattern: RegExp; name: string; keys: string[] }[] = [
   { pattern: /^\/login$/, name: 'login', keys: [] },
   { pattern: /^\/practice$/, name: 'practice', keys: [] },
   { pattern: /^\/learn$/, name: 'learn', keys: [] },
+  { pattern: /^\/recheck$/, name: 'learn', keys: [] },
   { pattern: /^\/recheck\/([^/]+)$/, name: 'recheck', keys: ['id'] },
   { pattern: /^\/admin$/, name: 'admin', keys: [] },
   { pattern: /^\/admin\/questions$/, name: 'admin-questions', keys: [] },
@@ -16,17 +17,61 @@ const ROUTES: { pattern: RegExp; name: string; keys: string[] }[] = [
   { pattern: /^\/feynman$/, name: 'feynman', keys: [] },
 ];
 
-export function parseHash(hash: string): Route {
-  const path = (hash || '#/').replace(/^#/, '') || '/';
-  for (const r of ROUTES) {
-    const m = r.pattern.exec(path);
-    if (m) {
-      const params: Record<string, string> = {};
-      r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1] ?? ''); });
-      return { name: r.name, params };
-    }
+const PAGE_BY_ROUTE: Record<string, string> = {
+  login: 'Login',
+  practice: 'Practice',
+  learn: 'Learn',
+  recheck: 'Recheck',
+  admin: 'AdminHome',
+  'admin-questions': 'AdminQuestions',
+  'admin-feedback': 'AdminFeedback',
+  'admin-stats': 'AdminStats',
+  'admin-audit': 'AdminAudit',
+  'admin-users': 'AdminUsers',
+  'admin-maintenance': 'AdminMaintenance',
+  feynman: 'Feynman',
+};
+
+function decodePart(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseQuery(query: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const pair of query.split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const key = eq >= 0 ? pair.slice(0, eq) : pair;
+    const value = eq >= 0 ? pair.slice(eq + 1) : '';
+    params[decodePart(key)] = decodePart(value);
+  }
+  return params;
+}
+
+function matchPath(path: string): Route {
+  for (const route of ROUTES) {
+    const match = route.pattern.exec(path);
+    if (!match) continue;
+    const params: Record<string, string> = {};
+    route.keys.forEach((key, index) => {
+      params[key] = decodePart(match[index + 1] ?? '');
+    });
+    return { name: route.name, params };
   }
   return { name: 'practice', params: {} };
+}
+
+export function parseHash(hash: string): Route {
+  const raw = (hash || '#/').replace(/^#/, '') || '/';
+  const queryStart = raw.indexOf('?');
+  const path = queryStart >= 0 ? raw.slice(0, queryStart) : raw;
+  const query = queryStart >= 0 ? raw.slice(queryStart + 1) : '';
+  const route = matchPath(path);
+  return query ? { name: route.name, params: { ...route.params, ...parseQuery(query) } } : route;
 }
 
 export function navigate(name: string, params: Record<string, string> = {}): void {
@@ -36,19 +81,5 @@ export function navigate(name: string, params: Record<string, string> = {}): voi
 }
 
 export function routeToPage(route: Route): string {
-  switch (route.name) {
-    case 'login': return 'Login';
-    case 'practice': return 'Practice';
-    case 'learn': return 'Learn';
-    case 'recheck': return 'Recheck';
-    case 'admin': return 'AdminHome';
-    case 'admin-questions': return 'AdminQuestions';
-    case 'admin-feedback': return 'AdminFeedback';
-    case 'admin-stats': return 'AdminStats';
-    case 'admin-audit': return 'AdminAudit';
-    case 'admin-users': return 'AdminUsers';
-    case 'admin-maintenance': return 'AdminMaintenance';
-    case 'feynman': return 'Feynman';
-    default: return 'Practice';
-  }
+  return PAGE_BY_ROUTE[route.name] ?? 'Practice';
 }

@@ -16,6 +16,8 @@ export interface DingTalkAppOptions {
   retries?: number;
   baseOapi?: string;
   baseApi?: string;
+  /** Public app origin used to turn relative deep links into clickable URLs. */
+  publicBaseUrl?: string;
 }
 
 /**
@@ -27,7 +29,7 @@ export interface DingTalkAppOptions {
  * Stream for a bot; this notifier is outbound-only.
  *
  * The recipient is looked up from the user's unionId via
- * `topapi/v2/user/getbyunionid` (requires the app's contacts permission) and
+ * `topapi/user/getbyunionid` (requires the app's contacts permission) and
  * the resolved DingTalk userid is cached by the caller.
  */
 export class DingTalkAppNotifier {
@@ -99,7 +101,7 @@ export class DingTalkAppNotifier {
   > {
     try {
       const token = await this.getAccessToken();
-      const res = await this.request(`${this.baseOapi}/topapi/v2/user/getbyunionid?access_token=${encodeURIComponent(token)}`, {
+      const res = await this.request(`${this.baseOapi}/topapi/user/getbyunionid?access_token=${encodeURIComponent(token)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ unionid: unionId }),
@@ -148,12 +150,17 @@ export class DingTalkAppNotifier {
     return { ok: false, error: lastError, failureClass };
   }
 
+  private absoluteLink(link: string): string {
+    if (!this.opts.publicBaseUrl || !link.startsWith('/')) return link;
+    return `${this.opts.publicBaseUrl.replace(/\/+$/, '')}${link}`;
+  }
+
   private async trySendOnce(dingTalkUserId: string, msg: NotificationMessage): Promise<
     { ok: true } | { ok: false; error: string; failureClass: SendResult['failureClass']; authFailure?: boolean; retryable?: boolean }
   > {
     try {
       const token = await this.getAccessToken();
-      const text = `### ${msg.title}\n\n${msg.body}${msg.link ? `\n\n${msg.link}` : ''}`;
+      const text = `### ${msg.title}\n\n${msg.body}${msg.link ? `\n\n${this.absoluteLink(msg.link)}` : ''}`;
       const res = await this.request(`${this.baseApi}/v1.0/robot/oToMessages/batchSend`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': token },

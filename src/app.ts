@@ -96,6 +96,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
     ? new DingTalkAppNotifier({
         appKey: config.dingtalk.appKey, appSecret: config.dingtalk.appSecret, robotCode: config.dingtalk.robotCode,
         fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs,
+        publicBaseUrl: config.publicBaseUrl,
       })
     : null;
   const notifier: Notifier = dingTalkApp
@@ -116,7 +117,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
         },
       }
     : config.dingtalk.webhook
-      ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs })
+      ? new DingTalkNotifier({ webhook: config.dingtalk.webhook, fetchImpl: config.dingtalk.fetchImpl, timeoutMs: config.dingtalk.timeoutMs, publicBaseUrl: config.publicBaseUrl })
       : new LogNotifier();
 
   const questionService = new QuestionService(questions, audit, config.clock);

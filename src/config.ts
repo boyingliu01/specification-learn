@@ -56,6 +56,8 @@ export interface AppConfig {
   dingtalkOauthEnabled?: boolean;
   /** Static web dir (proxy: web/dist). Served only when the directory exists. */
   staticDir?: string;
+  /** Public origin for clickable links in notifications (e.g. https://learn.example.com). */
+  publicBaseUrl?: string;
   /** Optional bearer token for GET /api/metrics (Prometheus scraping). */
   metricsToken?: string;
   backup: { dir?: string; time: string; retentionDays: number };
@@ -231,6 +233,7 @@ function envBaseConfig(env: NodeJS.ProcessEnv, timezone: string, allowInsecure: 
     ...envPaths(env),
     ...envRetention(env),
     metricsToken: env.METRICS_TOKEN || undefined,
+    publicBaseUrl: env.PUBLIC_BASE_URL ? env.PUBLIC_BASE_URL.trim().replace(/\/+$/, '') : undefined,
     backup: envBackup(env),
     auth: buildAuthConfig(env),
     limits: DEFAULT_LIMITS,

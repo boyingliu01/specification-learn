@@ -119,3 +119,22 @@ test('learner: submits a Feynman retelling', async ({ page }) => {
   await page.getByRole('button', { name: '提交', exact: true }).click();
   await expect(page.getByText(/已提交（#\d+）/)).toBeVisible();
 });
+
+test('learner: DingTalk deep link opens the exact question', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-deep', type: 'single', dimension: '审批流程', difficulty: 1,
+      prompt: 'E2E 深链题：从钉钉推送点开应直接看到这道题',
+      options: ['看到了', '没看到'], answer: '看到了',
+      explanation: '深链应直达题目', source: 'E2E 规范 §5', tags: ['e2e'], must_know: false,
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-deep/publish', { data: {} })).status()).toBe(200);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/practice?question=e2e-q-deep');
+  await expect(page.getByText('E2E 深链题：从钉钉推送点开应直接看到这道题')).toBeVisible();
+  await expect(page.getByRole('button', { name: '提交' })).toBeVisible();
+});

@@ -14,12 +14,14 @@ describe('DingTalkAppNotifier', () => {
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
       if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
-      if (url.includes('/topapi/v2/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-uid' } });
+      if (url.includes('/topapi/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-uid' } });
       if (url.includes('/v1.0/robot/oToMessages/batchSend')) return jsonResponse({ code: '0' });
       return jsonResponse({}, 404);
     }) as typeof fetch;
     const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl });
     expect(await notifier.resolveUserId('union-1')).toBe('ding-uid');
+    expect(calls.filter((c) => c.url.includes('/topapi/user/getbyunionid')).length).toBe(1);
+    expect(calls.some((c) => c.url.includes('/topapi/v2/user/getbyunionid'))).toBe(false);
     const result = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B' });
     expect(result.ok).toBe(true);
     const sendCall = calls.find((c) => c.url.includes('batchSend'))!;
@@ -39,6 +41,24 @@ describe('DingTalkAppNotifier', () => {
   });
 });
 
+describe('DingTalkAppNotifier deep links', () => {
+  it('renders absolute deep links when publicBaseUrl is configured', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
+      if (url.includes('/v1.0/robot/oToMessages/batchSend')) return jsonResponse({ code: '0' });
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+    const notifier = new DingTalkAppNotifier({ appKey: 'ak', appSecret: 'as', robotCode: 'rc', fetchImpl, publicBaseUrl: 'https://learn.example.com/' });
+    const result = await notifier.sendToUser('ding-uid', { userId: 'u1', kind: 'daily', title: 'T', body: 'B', link: '/#/practice?question=q-1' });
+    expect(result.ok).toBe(true);
+    const sendCall = calls.find((c) => c.url.includes('batchSend'))!;
+    const payload = JSON.parse(String(sendCall.init!.body)) as { msgParam: string };
+    expect(payload.msgParam).toContain('https://learn.example.com/#/practice?question=q-1');
+  });
+});
+
 describe('app wiring for DingTalk app notifier', () => {
   it('resolves and stores dingtalk userid then sends via robot', async () => {
     const clock = fixedClock('2026-12-29T00:00:00.000Z');
@@ -46,7 +66,7 @@ describe('app wiring for DingTalk app notifier', () => {
     const fetchImpl = (async (url: string) => {
       calls.push(url);
       if (url.includes('/gettoken')) return jsonResponse({ errcode: 0, access_token: 'tok', expires_in: 7200 });
-      if (url.includes('/topapi/v2/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-u1' } });
+      if (url.includes('/topapi/user/getbyunionid')) return jsonResponse({ errcode: 0, result: { userid: 'ding-u1' } });
       if (url.includes('/v1.0/robot/oToMessages/batchSend')) return jsonResponse({ code: '0' });
       return jsonResponse({}, 404);
     }) as typeof fetch;

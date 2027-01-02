@@ -15,7 +15,7 @@
     </header>
     <main id="main" tabindex="-1">
       <div v-if="!ready" class="card" role="status" aria-live="polite">加载中…</div>
-      <component v-else :is="page" :params="route.params" @nav="onNav" />
+      <component v-else :is="page" :key="route.name + '|' + JSON.stringify(route.params)" :params="route.params" @nav="onNav" />
     </main>
   </div>
 </template>

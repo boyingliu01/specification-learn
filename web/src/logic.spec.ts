@@ -30,6 +30,8 @@ describe('router', () => {
     expect(parseHash('#/admin/audit').name).toBe('admin-audit');
     expect(parseHash('#/login').name).toBe('login');
     expect(parseHash('').name).toBe('practice');
+    expect(parseHash('#/practice?question=q-1').params.question).toBe('q-1');
+    expect(parseHash('#/recheck').name).toBe('learn');
   });
   it('maps route names to page components', () => {
     expect(routeToPage({ name: 'admin', params: {} })).toBe('AdminHome');

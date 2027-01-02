@@ -52,6 +52,8 @@
 import { onMounted, ref } from 'vue';
 import { api, newIdempotencyKey } from '../api.js';
 
+const props = defineProps<{ params?: Record<string, string> }>();
+
 const loading = ref(false);
 const error = ref('');
 const question = ref<any>(null);
@@ -94,5 +96,16 @@ async function submit() {
   } catch (e: any) { error.value = e.message; }
   submitting.value = false;
 }
-onMounted(load);
+async function loadDeepLink(questionId: string) {
+  loading.value = true; error.value = ''; result.value = null; answer.value = ''; feedbackSent.value = false; source.value = 'micro';
+  try {
+    const r = await api.get<any>(`/api/questions/${encodeURIComponent(questionId)}/learner`);
+    question.value = r.question ?? null;
+  } catch (e: any) { error.value = e.message; }
+  loading.value = false;
+}
+onMounted(() => {
+  const questionId = props.params?.question;
+  if (questionId) void loadDeepLink(questionId); else void load();
+});
 </script>
