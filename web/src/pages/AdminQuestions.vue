@@ -54,6 +54,7 @@
       <label>答案（ordering 用 JSON 数组或每行一项）<textarea v-model="form.answer" rows="2"></textarea></label>
       <label>解析<textarea v-model="form.explanation" rows="2"></textarea></label>
       <label>出处 <input v-model="form.source" style="width:60%" /></label>
+      <label>规范链接（http/https） <input v-model="form.source_url" style="width:60%" placeholder="https://..." /></label>
       <label>标签（逗号分隔） <input v-model="form.tagsText" /></label>
       <label>复述要点（每行一条，feynman 用）<textarea v-model="form.rubricText" rows="2"></textarea></label>
       <div class="row">
@@ -64,7 +65,7 @@
 
     <div class="card">
       <h2>批量导入（JSON）</h2>
-      <p class="meta">粘贴题目数组或 {"questions":[...]}（字段：id/type/dimension/difficulty/prompt/options/answer/explanation/source/tags/must_know/items/rubric/time_limit_sec）</p>
+      <p class="meta">粘贴题目数组或 {"questions":[...]}（字段：id/type/dimension/difficulty/prompt/options/answer/explanation/source/source_url/tags/must_know/items/rubric/time_limit_sec）</p>
       <textarea v-model="importText" rows="6" placeholder='[{"id":"q-1","type":"single","dimension":"审批流程","difficulty":2,"prompt":"...","options":["A","B"],"answer":"A","explanation":"...","source":"..."}]'></textarea>
       <div class="row">
         <button @click="doImport">导入</button>
@@ -84,14 +85,14 @@ const showForm = ref(false); const editingId = ref(''); const saving = ref(false
 const importText = ref(''); const importMsg = ref('');
 const form = reactive({
   id: '', type: 'single', dimension: '', difficulty: 2, must_know: false,
-  prompt: '', optionsText: '', itemsText: '', answer: '', explanation: '', source: '', tagsText: '', rubricText: '',
+  prompt: '', optionsText: '', itemsText: '', answer: '', explanation: '', source: '', source_url: '', tagsText: '', rubricText: '',
 });
 
 function splitLines(s: string): string[] { return s.split('\n').map((x) => x.trim()).filter(Boolean); }
 function splitTags(s: string): string[] { return s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean); }
 function resetForm() {
   form.id = ''; form.type = 'single'; form.dimension = ''; form.difficulty = 2; form.must_know = false;
-  form.prompt = ''; form.optionsText = ''; form.itemsText = ''; form.answer = ''; form.explanation = ''; form.source = ''; form.tagsText = ''; form.rubricText = '';
+  form.prompt = ''; form.optionsText = ''; form.itemsText = ''; form.answer = ''; form.explanation = ''; form.source = ''; form.source_url = ''; form.tagsText = ''; form.rubricText = '';
 }
 function openCreate() { editingId.value = ''; resetForm(); showForm.value = true; msg.value = ''; }
 async function openEdit(id: string) {
@@ -102,14 +103,14 @@ async function openEdit(id: string) {
     editingId.value = q.id; form.id = q.id; form.type = q.type; form.dimension = q.dimension; form.difficulty = q.difficulty; form.must_know = !!q.mustKnow;
     form.prompt = q.prompt; form.optionsText = (q.options ?? []).join('\n'); form.itemsText = (q.items ?? []).join('\n');
     form.answer = Array.isArray(q.answer) ? JSON.stringify(q.answer) : String(q.answer ?? ''); form.explanation = q.explanation ?? '';
-    form.source = q.source ?? ''; form.tagsText = (q.tags ?? []).join(','); form.rubricText = (q.rubric ?? []).join('\n');
+    form.source = q.source ?? ''; form.source_url = q.sourceUrl ?? ''; form.tagsText = (q.tags ?? []).join(','); form.rubricText = (q.rubric ?? []).join('\n');
     showForm.value = true; msg.value = '';
   } catch (e: any) { error.value = e.message; }
 }
 function buildPayload(): Record<string, unknown> {
   const body: Record<string, unknown> = {
     type: form.type, dimension: form.dimension, difficulty: Number(form.difficulty), prompt: form.prompt,
-    explanation: form.explanation, source: form.source, tags: splitTags(form.tagsText), must_know: form.must_know,
+    explanation: form.explanation, source: form.source, source_url: form.source_url.trim(), tags: splitTags(form.tagsText), must_know: form.must_know,
   };
   const t = form.type;
   const rawAnswer = form.answer.trim();

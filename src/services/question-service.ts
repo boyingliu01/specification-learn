@@ -1,5 +1,5 @@
 import type { Question, QuestionStatus } from '../domain/question.js';
-import { canTransition, validateQuestionInput } from '../domain/question.js';
+import { canTransition, normalizeSourceUrl, validateQuestionInput } from '../domain/question.js';
 import type { QuestionRepository, AuditRepository } from '../storage/repositories.js';
 
 export interface ValidationFailure {
@@ -57,10 +57,8 @@ export class QuestionService {
     } else if (q.status === 'published') {
       return { ok: false, status: 409, error: 'published 题目不可编辑，需先 retired 再新建版本' };
     }
-    const allowed = ['type', 'dimension', 'difficulty', 'prompt', 'options', 'answer', 'explanation', 'source', 'tags', 'mustKnow', 'items', 'rubric', 'timeLimitSec'];
-    for (const key of allowed) {
-      if (patch[key] !== undefined) (q as any)[key] = patch[key];
-    }
+    const applied = applyEditablePatch(q, patch);
+    if (!applied.ok) return { ok: false, status: 400, error: applied.error };
     q.updatedAt = now;
     q.version += 1;
     this.questions.update(q);
@@ -96,4 +94,30 @@ export class QuestionService {
     }
     return { ok: true, value: { imported: ids.length, ids, errors } };
   }
+}
+
+/** Patch bodies from the admin UI use import-style snake_case; map them to Question keys. */
+function normalizePatchKeys(patch: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...patch };
+  const aliases: Record<string, string> = { must_know: 'mustKnow', time_limit_sec: 'timeLimitSec', source_url: 'sourceUrl' };
+  for (const [snake, camel] of Object.entries(aliases)) {
+    if (out[camel] === undefined && out[snake] !== undefined) out[camel] = out[snake];
+  }
+  return out;
+}
+
+const EDITABLE_FIELDS = ['type', 'dimension', 'difficulty', 'prompt', 'options', 'answer', 'explanation', 'source', 'sourceUrl', 'tags', 'mustKnow', 'items', 'rubric', 'timeLimitSec'];
+
+/** Apply an editable-wide patch after normalizing snake_case aliases and validating source_url. */
+function applyEditablePatch(q: Question, patch: Record<string, unknown>): { ok: true } | { ok: false; error: string } {
+  const normalized = normalizePatchKeys(patch);
+  if (normalized.sourceUrl !== undefined) {
+    const src = normalizeSourceUrl(normalized.sourceUrl);
+    if (!src.ok) return { ok: false, error: src.error };
+    normalized.sourceUrl = src.value;
+  }
+  for (const key of EDITABLE_FIELDS) {
+    if (normalized[key] !== undefined) (q as any)[key] = normalized[key];
+  }
+  return { ok: true };
 }

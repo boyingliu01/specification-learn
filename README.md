@@ -8,6 +8,7 @@ Node/TypeScript + Fastify + SQLite 后端，Vue 3 + Vite 的 Web SPA（学习页
 
 ## 功能概览（v0.12）
 
+- **答题体验**：答题前展示题目关联的规范/条款（`source`）及可点击的 `source_url` 规范链接；支持单选、多选、判断、情景、排序（上移/下移调整顺序）等题型
 - **登录与身份**：内嵌钉钉 OAuth 登录（`/auth/login` → `/auth/callback`，HMAC 签名的 `sl_session` cookie + `GET /api/me`），或外部网关注入签名头；生产禁用开发登录；首个管理员可用 `BOOTSTRAP_USERS` 或 `scripts/set-role.mjs` 引导
 - **学习闭环**：每日一练、SM-2 记忆队列与到期复习、薄弱维度推荐练习（可直接作答）、错题本、连续打卡、学习会话、提醒时间/开关偏好、周报订阅
 - **抽考（recheck）**：月度抽签、我的抽考列表、作答判分、逐题结果快照（`recheck_grades`）、抽考月度统计

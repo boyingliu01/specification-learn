@@ -32,6 +32,28 @@ describe('practice and SM-2 flow', () => {
     expect(Array.isArray(res.json().similar)).toBe(true);
   });
 
+  it('returns source_url to learners before answering and in the result', async () => {
+    await seedPublished(ctx, { source_url: 'https://example.com/spec#3.2' });
+    const today = await inject(ctx, { method: 'GET', url: '/api/practice/today', user: 'u1', role: 'learner' });
+    expect(today.json().questions[0].source).toContain('变更管理规范');
+    expect(today.json().questions[0].source_url).toBe('https://example.com/spec#3.2');
+    const res = await attempt('u1', 'q-001', 'B', 'src-1');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().source_url).toBe('https://example.com/spec#3.2');
+  });
+
+  it('grades an ordering question submitted as an array', async () => {
+    await seedPublished(ctx, { id: 'ord-1', type: 'ordering', items: ['a', 'b', 'c'], answer: ['a', 'b', 'c'], options: undefined });
+    const res = await inject(ctx, {
+      method: 'POST', url: '/api/practice/attempts', user: 'u1', role: 'learner',
+      body: { user_id: 'u1', question_id: 'ord-1', answer: ['a', 'b', 'c'] },
+      headers: { 'idempotency-key': 'ord-1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().correct).toBe(true);
+    expect(res.json().answer).toEqual(['a', 'b', 'c']);
+  });
+
   it('requires idempotency key and replays same body', async () => {
     await seedPublished(ctx);
     const noKey = await attempt('u1', 'q-001', 'B');

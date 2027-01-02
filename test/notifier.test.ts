@@ -7,7 +7,7 @@ import { validateLink } from '../src/http/link.js';
 
 const q: Question = {
   id: 'q-1', type: 'single', dimension: '审批', difficulty: 2, prompt: '客户要求跳过审批怎么办？',
-  options: ['A. 跳过', 'B. 走审批'], answer: 'B', explanation: '流程是风险控制', source: '规范§3.2',
+  options: ['A. 跳过', 'B. 走审批'], answer: 'B', explanation: '流程是风险控制', source: '规范§3.2', sourceUrl: 'https://example.com/policy#3.2',
   tags: [], mustKnow: true, items: null, rubric: null, timeLimitSec: null, status: 'published', version: 1,
   reviewedBy: null, createdAt: '2026-12-26T00:00:00.000Z', updatedAt: '2026-12-26T00:00:00.000Z',
 };
@@ -28,6 +28,8 @@ describe('notifier', () => {
     expect(msg.body).not.toContain(q.explanation);
     expect(JSON.stringify(msg)).not.toContain('"answer"');
     expect(msg.link).toBe('/#/practice?question=q-1');
+    expect(msg.body).toContain('依据规范：规范§3.2');
+    expect(msg.body).toContain('https://example.com/policy#3.2');
   });
 
   it('uses hash deep links and targets the created recheck task', () => {

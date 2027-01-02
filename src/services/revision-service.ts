@@ -102,7 +102,7 @@ export class RevisionService {
       }
       const merged: Question = {
         ...original,
-        ...(patch as Partial<Question>),
+        ...(normalizePatchAliases(patch) as Partial<Question>),
         id: newId,
         status: 'draft',
         version: original.version + 1,
@@ -111,14 +111,7 @@ export class RevisionService {
         updatedAt: now,
       };
       // validate the copy through the same input validator (map to snake_case import keys)
-      const input: Record<string, unknown> = {
-        id: merged.id, type: merged.type, dimension: merged.dimension, difficulty: merged.difficulty,
-        prompt: merged.prompt, answer: merged.answer, explanation: merged.explanation, source: merged.source,
-        options: merged.options ?? undefined, tags: merged.tags, must_know: merged.mustKnow,
-        items: merged.items ?? undefined, rubric: merged.rubric ?? undefined,
-        time_limit_sec: merged.timeLimitSec ?? undefined,
-      };
-      const validated = validateQuestionInput(input);
+      const validated = validateQuestionInput(toImportInput(merged));
       if (!validated.ok) return { ok: false as const, status: 400, error: validated.error };
       const newQuestion: Question = { ...validated.value, status: 'draft', version: original.version + 1, reviewedBy: null, createdAt: now, updatedAt: now };
       questions.insert(newQuestion);
@@ -129,4 +122,29 @@ export class RevisionService {
     }))();
     return result;
   }
+}
+
+const REVISION_PATCH_ALIASES: Record<string, string> = {
+  source_url: 'sourceUrl',
+  must_know: 'mustKnow',
+  time_limit_sec: 'timeLimitSec',
+};
+
+function normalizePatchAliases(patch: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...patch };
+  for (const [from, to] of Object.entries(REVISION_PATCH_ALIASES)) {
+    if (out[to] === undefined && out[from] !== undefined) out[to] = out[from];
+  }
+  return out;
+}
+
+function toImportInput(q: Question): Record<string, unknown> {
+  return {
+    id: q.id, type: q.type, dimension: q.dimension, difficulty: q.difficulty,
+    prompt: q.prompt, answer: q.answer, explanation: q.explanation, source: q.source,
+    source_url: q.sourceUrl ?? undefined,
+    options: q.options ?? undefined, tags: q.tags, must_know: q.mustKnow,
+    items: q.items ?? undefined, rubric: q.rubric ?? undefined,
+    time_limit_sec: q.timeLimitSec ?? undefined,
+  };
 }

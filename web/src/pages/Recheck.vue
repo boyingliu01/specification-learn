@@ -17,8 +17,23 @@
     <div v-else>
       <div v-for="q in questions" :key="q.id" class="q">
         <div class="meta">{{ typeLabel(q.type) }} · {{ q.dimension }}</div>
+        <div v-if="q.source" class="source-box">
+          依据规范：{{ q.source }}
+          <a v-if="q.source_url" :href="q.source_url" target="_blank" rel="noopener noreferrer">查看规范条款</a>
+        </div>
         <h4>{{ q.prompt }}</h4>
-        <label v-for="opt in q.options ?? []" :key="opt"><input type="radio" :value="opt" v-model="answers[q.id]" /> {{ opt }}</label>
+        <div v-if="q.type === 'ordering'" class="ordering">
+          <ol>
+            <li v-for="(it, idx) in orderState[q.id]" :key="it">
+              <span>{{ idx + 1 }}. {{ it }}</span>
+              <button type="button" class="secondary" :disabled="idx === 0" @click="moveItem(q.id, idx, -1)">上移 {{ it }}</button>
+              <button type="button" class="secondary" :disabled="idx === (orderState[q.id]?.length ?? 1) - 1" @click="moveItem(q.id, idx, 1)">下移 {{ it }}</button>
+            </li>
+          </ol>
+        </div>
+        <template v-else>
+          <label v-for="opt in q.options ?? []" :key="opt"><input type="radio" :value="opt" v-model="answers[q.id]" /> {{ opt }}</label>
+        </template>
         <button class="secondary" @click="flag(q.id)">这题有问题</button>
       </div>
       <button v-if="questions.length" @click="submit">提交抽考</button>
@@ -31,7 +46,8 @@ import { onMounted, reactive, ref } from 'vue';
 import { api } from '../api.js';
 import { typeLabel } from '../labels.js';
 const props = defineProps<{ params: Record<string, string> }>();
-const questions = ref<any[]>([]); const missing = ref<string[]>([]); const answers = reactive<Record<string, string>>({});
+const questions = ref<any[]>([]); const missing = ref<string[]>([]); const answers = reactive<Record<string, string | string[]>>({});
+const orderState = reactive<Record<string, string[]>>({});
 const result = ref<any>(null); const error = ref(''); const nullTask = ref(false);
 onMounted(load);
 async function load() {
@@ -39,15 +55,32 @@ async function load() {
     const r = await api.get<any>(`/api/recheck/${props.params.id}/questions`);
     questions.value = r.questions ?? [];
     missing.value = r.missing ?? [];
+    for (const q of questions.value) {
+      if (q.type === 'ordering') orderState[q.id] = [...(q.items ?? [])];
+    }
     if (questions.value.length === 0) nullTask.value = true;
   } catch (e: any) { error.value = e.message; }
 }
 async function reload() {
   try { result.value = await api.get<any>(`/api/recheck/${props.params.id}/result`); } catch (e: any) { error.value = e.message; }
 }
+function moveItem(qid: string, index: number, delta: number) {
+  const items = orderState[qid];
+  if (!items) return;
+  const target = index + delta;
+  if (target < 0 || target >= items.length) return;
+  const next = [...items];
+  const [item] = next.splice(index, 1);
+  if (!item) return;
+  next.splice(target, 0, item);
+  orderState[qid] = next;
+}
 async function submit() {
   try {
-    const list = Object.entries(answers).map(([question_id, answer]) => ({ question_id, answer }));
+    const list = questions.value.map((q) => ({
+      question_id: q.id,
+      answer: q.type === 'ordering' ? (orderState[q.id] ?? []) : (answers[q.id] ?? ''),
+    }));
     await api.post<any>(`/api/recheck/${props.params.id}/attempts`, { answers: list });
     await reload();
   } catch (e: any) { error.value = e.message; }

@@ -29,6 +29,19 @@ describe('question domain', () => {
     expect(fey.ok).toBe(false); // answer required
   });
 
+  it('validates source_url as optional http(s) link', () => {
+    const base = {
+      id: 'q-src', type: 'single', dimension: '审批流程', difficulty: 2, prompt: 'p', options: ['A', 'B'],
+      answer: 'A', explanation: 'e', source: '规范§3.2', source_url: 'https://example.com/spec#3.2',
+    };
+    const ok = validateQuestionInput(base);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.sourceUrl).toBe('https://example.com/spec#3.2');
+    expect(validateQuestionInput({ ...base, source_url: 'javascript:alert(1)' }).ok).toBe(false);
+    expect(validateQuestionInput({ ...base, source_url: 'ftp://example.com/x' }).ok).toBe(false);
+    expect(validateQuestionInput({ ...base, source_url: '' }).ok).toBe(true);
+  });
+
   it('status transitions', () => {
     expect(canTransition('draft', 'review')).toBe(true);
     expect(canTransition('published', 'draft')).toBe(false);

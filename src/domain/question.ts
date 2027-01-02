@@ -14,6 +14,8 @@ export interface Question {
   answer: string | string[];
   explanation: string;
   source: string;
+  /** Link to the regulation/article this question is based on. */
+  sourceUrl: string | null;
   tags: string[];
   mustKnow: boolean;
   items: string[] | null;
@@ -47,6 +49,7 @@ export const ALLOWED_IMPORT_FIELDS = new Set<string>([
   'items',
   'rubric',
   'time_limit_sec',
+  'source_url',
 ]);
 
 export interface ImportError {
@@ -99,6 +102,28 @@ function checkTextFields(o: Record<string, unknown>): string | null {
   return null;
 }
 
+export function normalizeSourceUrl(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, error: 'source_url 必须为字符串' };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > 2048) return { ok: false, error: 'source_url 长度不能超过 2048' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, error: 'source_url 仅支持 http/https 链接' };
+    }
+  } catch {
+    return { ok: false, error: 'source_url 不是合法 URL' };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function checkSourceUrl(o: Record<string, unknown>): string | null {
+  const result = normalizeSourceUrl(o.source_url);
+  return result.ok ? null : result.error;
+}
+
 function checkCollections(o: Record<string, unknown>): string | null {
   if (o.tags !== undefined && !isStringArray(o.tags)) return 'tags 必须为字符串数组';
   if (o.options !== undefined && o.options !== null && !isStringArray(o.options)) return 'options 必须为字符串数组';
@@ -132,7 +157,7 @@ export function validateQuestionInput(raw: unknown): { ok: true; value: Omit<Que
     return { ok: false, error: '题目必须是对象' };
   }
   const o = raw as Record<string, unknown>;
-  const checks = [checkHeaderFields, checkTypeAndStatus, checkDifficulty, checkTextFields, checkCollections];
+  const checks = [checkHeaderFields, checkTypeAndStatus, checkDifficulty, checkTextFields, checkSourceUrl, checkCollections];
   for (const check of checks) {
     const error = check(o);
     if (error) return { ok: false, error };
@@ -144,6 +169,7 @@ export function validateQuestionInput(raw: unknown): { ok: true; value: Omit<Que
 }
 
 function buildQuestionValue(o: Record<string, unknown>, qtype: QuestionType): Omit<Question, 'createdAt' | 'updatedAt'> {
+  const src = normalizeSourceUrl(o.source_url);
   const tags = (o.tags === undefined ? [] : o.tags) as string[];
   const options = (o.options === undefined ? null : o.options) as string[] | null;
   return {
@@ -156,6 +182,7 @@ function buildQuestionValue(o: Record<string, unknown>, qtype: QuestionType): Om
     answer: Array.isArray(o.answer) ? o.answer.map(String) : String(o.answer),
     explanation: String(o.explanation),
     source: String(o.source),
+    sourceUrl: src.ok ? src.value : null,
     tags,
     mustKnow: o.must_know === true,
     items: (o.items as string[] | undefined) ?? null,

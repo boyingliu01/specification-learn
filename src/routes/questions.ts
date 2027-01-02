@@ -96,7 +96,7 @@ async function handlePatchApiQuestionsByid(ctx: AppContext, request: FastifyRequ
     const patch = request.body as Record<string, unknown>;
     const result = questionService.update(id, patch, request.identity!.userId);
     if (!result.ok) return reply.code(result.status).send({ error: result.error });
-    const contentKeys = ['type', 'dimension', 'difficulty', 'prompt', 'options', 'answer', 'explanation', 'source', 'tags', 'mustKnow', 'items', 'rubric', 'timeLimitSec'];
+    const contentKeys = ['type', 'dimension', 'difficulty', 'prompt', 'options', 'answer', 'explanation', 'source', 'source_url', 'sourceUrl', 'tags', 'mustKnow', 'must_know', 'items', 'rubric', 'timeLimitSec', 'time_limit_sec'];
     if (contentKeys.some((k) => patch[k] !== undefined)) revisionService.recordSnapshot(result.value as never, request.identity!.userId);
     return { question: result.value };
   }

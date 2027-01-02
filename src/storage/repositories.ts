@@ -16,6 +16,7 @@ function rowToQuestion(r: any): Question {
     answer: JSON.parse(r.answer_json),
     explanation: r.explanation,
     source: r.source,
+    sourceUrl: r.source_url ?? null,
     tags: JSON.parse(r.tags_json),
     mustKnow: !!r.must_know,
     items: r.items_json ? JSON.parse(r.items_json) : null,
@@ -49,8 +50,8 @@ export class QuestionRepository {
   }
 
   insert(q: Question): void {
-    this.db.prepare(`INSERT INTO question (id,type,dimension,difficulty,prompt,options_json,answer_json,explanation,source,tags_json,must_know,items_json,rubric_json,time_limit_sec,status,version,reviewed_by,created_at,updated_at)
-      VALUES (@id,@type,@dimension,@difficulty,@prompt,@options_json,@answer_json,@explanation,@source,@tags_json,@must_know,@items_json,@rubric_json,@time_limit_sec,@status,@version,@reviewed_by,@created_at,@updated_at)`).run({
+    this.db.prepare(`INSERT INTO question (id,type,dimension,difficulty,prompt,options_json,answer_json,explanation,source,source_url,tags_json,must_know,items_json,rubric_json,time_limit_sec,status,version,reviewed_by,created_at,updated_at)
+      VALUES (@id,@type,@dimension,@difficulty,@prompt,@options_json,@answer_json,@explanation,@source,@source_url,@tags_json,@must_know,@items_json,@rubric_json,@time_limit_sec,@status,@version,@reviewed_by,@created_at,@updated_at)`).run({
       id: q.id,
       type: q.type,
       dimension: q.dimension,
@@ -60,6 +61,7 @@ export class QuestionRepository {
       answer_json: JSON.stringify(q.answer),
       explanation: q.explanation,
       source: q.source,
+      source_url: q.sourceUrl ?? null,
       tags_json: JSON.stringify(q.tags),
       must_know: q.mustKnow ? 1 : 0,
       items_json: q.items ? JSON.stringify(q.items) : null,
@@ -74,9 +76,9 @@ export class QuestionRepository {
   }
 
   update(q: Question): void {
-    this.db.prepare(`UPDATE question SET type=?, dimension=?, difficulty=?, prompt=?, options_json=?, answer_json=?, explanation=?, source=?, tags_json=?, must_know=?, items_json=?, rubric_json=?, time_limit_sec=?, status=?, version=?, reviewed_by=?, updated_at=? WHERE id=?`).run(
+    this.db.prepare(`UPDATE question SET type=?, dimension=?, difficulty=?, prompt=?, options_json=?, answer_json=?, explanation=?, source=?, source_url=?, tags_json=?, must_know=?, items_json=?, rubric_json=?, time_limit_sec=?, status=?, version=?, reviewed_by=?, updated_at=? WHERE id=?`).run(
       q.type, q.dimension, q.difficulty, q.prompt,
-      q.options ? JSON.stringify(q.options) : null, JSON.stringify(q.answer), q.explanation, q.source,
+      q.options ? JSON.stringify(q.options) : null, JSON.stringify(q.answer), q.explanation, q.source, q.sourceUrl ?? null,
       JSON.stringify(q.tags), q.mustKnow ? 1 : 0,
       q.items ? JSON.stringify(q.items) : null, q.rubric ? JSON.stringify(q.rubric) : null, q.timeLimitSec,
       q.status, q.version, q.reviewedBy, q.updatedAt, q.id,

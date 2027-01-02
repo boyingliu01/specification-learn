@@ -77,6 +77,11 @@ main { max-width: 1000px; margin: 0 auto; padding: 20px; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .meta { color: #64748b; font-size: 12px; }
 .tag { background: #fde68a; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+.source-box { background: #eff6ff; border-left: 3px solid #2563eb; padding: 6px 10px; margin: 8px 0; font-size: 13px; }
+.source-box a { margin-left: 8px; }
+.ordering ol { padding-left: 20px; }
+.ordering li { margin: 6px 0; }
+.ordering li button { margin-left: 6px; }
 button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
 button.secondary { background: #64748b; }
 a.btn { display: inline-block; background: #2563eb; color: #fff; border-radius: 6px; padding: 8px 16px; text-decoration: none; margin: 6px 0; }

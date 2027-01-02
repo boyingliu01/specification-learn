@@ -23,6 +23,7 @@ export function migrate(db: Db): void {
       answer_json TEXT NOT NULL,
       explanation TEXT NOT NULL,
       source TEXT NOT NULL,
+      source_url TEXT,
       tags_json TEXT NOT NULL DEFAULT '[]',
       must_know INTEGER NOT NULL DEFAULT 0,
       items_json TEXT,
@@ -258,6 +259,10 @@ export function migrate(db: Db): void {
     if (!rcols.some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE question_revision ADD COLUMN parent_id TEXT');
     db.exec("UPDATE question_revision SET root_id = COALESCE(substr(question_id, 1, instr(question_id, '-v') - 1), question_id) WHERE root_id IS NULL");
     db.exec("UPDATE question_revision SET parent_id = root_id WHERE parent_id IS NULL");
+  } catch { /* ignore */ }
+  try {
+    const qcols = db.prepare('PRAGMA table_info(question)').all() as { name: string }[];
+    if (!qcols.some((c) => c.name === 'source_url')) db.exec('ALTER TABLE question ADD COLUMN source_url TEXT');
   } catch { /* ignore */ }
   try {
     const ucols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];

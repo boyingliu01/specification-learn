@@ -45,6 +45,27 @@ describe('questions API', () => {
     expect(del.statusCode).toBe(409);
   });
 
+  it('stores source_url and validates it on create and patch', async () => {
+    const create = await inject(ctx, {
+      method: 'POST', url: '/api/questions', user: 'admin', role: 'admin',
+      body: questionFixture({ id: 'q-src', source_url: 'https://example.com/spec#3.2' }),
+    });
+    expect(create.statusCode).toBe(201);
+    expect(create.json().question.sourceUrl).toBe('https://example.com/spec#3.2');
+
+    const patch = await inject(ctx, {
+      method: 'PATCH', url: '/api/questions/q-src', user: 'admin', role: 'admin', body: { source_url: 'https://example.com/spec/v2' },
+    });
+    expect(patch.statusCode).toBe(200);
+    expect(patch.json().question.sourceUrl).toBe('https://example.com/spec/v2');
+
+    const bad = await inject(ctx, {
+      method: 'POST', url: '/api/questions', user: 'admin', role: 'admin',
+      body: questionFixture({ id: 'q-bad-src', source_url: 'javascript:alert(1)' }),
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('rejects learner on question endpoints', async () => {
     const r = await inject(ctx, { method: 'GET', url: '/api/questions', user: 'u1', role: 'learner' });
     expect(r.statusCode).toBe(403);

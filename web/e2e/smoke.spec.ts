@@ -138,3 +138,28 @@ test('learner: DingTalk deep link opens the exact question', async ({ page }) =>
   await expect(page.getByText('E2E 深链题：从钉钉推送点开应直接看到这道题')).toBeVisible();
   await expect(page.getByRole('button', { name: '提交' })).toBeVisible();
 });
+
+test('learner: sees source link before answering and can reorder an ordering question', async ({ page }) => {
+  await page.goto('/auth/dev-login?user=admin');
+  const create = await page.request.post('/api/questions', {
+    data: {
+      id: 'e2e-q-order', type: 'ordering', dimension: '发布流程', difficulty: 2,
+      prompt: 'E2E 排序题：请按正确顺序排列发布步骤',
+      items: ['提交变更申请', '全量发布', '评审通过'], answer: ['提交变更申请', '评审通过', '全量发布'],
+      explanation: '评审通过后才能发布', source: 'E2E 规范 §6.1',
+      source_url: 'https://example.com/e2e-spec#6.1', tags: ['e2e'], must_know: true,
+    },
+  });
+  expect(create.status()).toBe(201);
+  expect((await page.request.post('/api/questions/e2e-q-order/publish', { data: {} })).status()).toBe(200);
+
+  await page.goto('/auth/dev-login?user=alice');
+  await page.goto('/#/practice?question=e2e-q-order');
+  await expect(page.getByText('依据规范：E2E 规范 §6.1')).toBeVisible();
+  const sourceLink = page.getByRole('link', { name: '查看规范条款' });
+  await expect(sourceLink).toHaveAttribute('href', 'https://example.com/e2e-spec#6.1');
+  await expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.getByRole('button', { name: '上移 评审通过' }).click();
+  await page.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(page.locator('.ok')).toContainText('答对了');
+});

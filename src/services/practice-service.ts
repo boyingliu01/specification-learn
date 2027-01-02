@@ -25,7 +25,7 @@ export function toLearnerQuestion(q: Question) {
   return {
     id: q.id, type: q.type, dimension: q.dimension, difficulty: q.difficulty,
     prompt: q.prompt, options: q.options, items: q.items, must_know: q.mustKnow, tags: q.tags,
-    time_limit_sec: q.timeLimitSec, source: q.source,
+    time_limit_sec: q.timeLimitSec, source: q.source, source_url: q.sourceUrl ?? null,
   };
 }
 
@@ -138,6 +138,7 @@ export class PracticeService {
         answer: q.answer,
         explanation: q.explanation,
         source: q.source,
+        source_url: q.sourceUrl ?? null,
         memory: { ease: next.ease, interval_days: next.intervalDays, due_at: next.dueAt, streak: next.streak, passed: next.passed },
         similar,
       },

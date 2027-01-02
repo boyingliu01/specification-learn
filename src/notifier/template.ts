@@ -7,7 +7,7 @@ export function dailyQuestionMessage(userId: string, q: Question, _businessDate:
   const body = [
     `**${q.prompt}**`,
     options ? `\n${options}` : '',
-    `\n出处：${q.source}`,
+    `\n依据规范：${q.source}${q.sourceUrl ? `\n规范原文：${q.sourceUrl}` : ''}`,
   ].join('\n');
   return {
     userId,

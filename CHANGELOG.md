@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.11] - 2027-01-02
+
+### Added
+- 题目新增可选 `source_url`（http/https 规范条款链接）：创建/导入/编辑/修订均支持，答题前明确展示「依据规范」及「查看规范条款」链接，答题结果与每日推送文案同步展示；新增 `normalizeSourceUrl` 校验（拒绝 `javascript:` 等非 http(s) 协议）
+- 排序题作答 UI：Practice / Recheck 页面支持上移/下移调整题目项顺序并提交数组答案
+
+### Fixed
+- 后台题目编辑保存时兼容 snake_case 补丁字段（`source_url`、`must_know`、`time_limit_sec`），修订版本保留 `source_url`
+
 ## [0.12.10] - 2027-01-02
 
 ### Fixed
