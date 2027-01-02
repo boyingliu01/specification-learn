@@ -44,7 +44,7 @@
         </ol>
       </div>
       <button :disabled="!canSubmit || submitting" @click="submit">提交</button>
-      <button class="secondary" @click="load">换一题</button>
+      <button :class="result ? '' : 'secondary'" @click="load">{{ result ? '下一题' : '换一题' }}</button>
       <div v-if="result" :class="result.correct ? 'ok' : 'err'">
         <p>{{ result.correct ? '答对了！' : '答错了' }}（正确答案：{{ formatAnswer(result.answer) }}）</p>
         <p>{{ result.explanation }}</p>

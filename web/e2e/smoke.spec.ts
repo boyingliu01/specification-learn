@@ -57,6 +57,10 @@ test('learner: answer today\'s question and see progress on the learning page', 
   await page.locator('label', { hasText: '不可以' }).locator('input').check();
   await page.getByRole('button', { name: '提交' }).click();
   await expect(page.locator('.ok')).toContainText('答对了');
+  await expect(page.getByRole('button', { name: '换一题' })).toHaveCount(0);
+  const nextButton = page.getByRole('button', { name: '下一题' });
+  await expect(nextButton).toBeVisible();
+  await expect(nextButton).not.toHaveClass(/secondary/);
   await page.goto('/#/learn');
   await expect(page.getByText('我的学习')).toBeVisible();
 });
