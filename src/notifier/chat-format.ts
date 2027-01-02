@@ -128,19 +128,27 @@ function parseMulti(q: Question, raw: string): ParsedChatAnswer {
   return { ok: false, error: `无法识别答案。${answerInstruction(q)}` };
 }
 
-function parseOrdering(q: Question, raw: string): ParsedChatAnswer {
-  const items = q.items ?? [];
+function parseOrderingNumbers(items: string[], raw: string): string[] | undefined {
   const digitsOnly = /^\d+$/.test(raw) && raw.length === items.length;
   const tokens = digitsOnly ? raw.split('') : raw.split(/[\s,，、;；>→-]+/).filter(Boolean);
+  if (tokens.length !== items.length) return undefined;
   const numbers = tokens.map((token) => Number(token));
-  const isNumberSequence = tokens.length === items.length
-    && numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= items.length)
-    && new Set(numbers).size === items.length;
-  if (isNumberSequence) return { ok: true, answer: numbers.map((n) => items[n - 1]!) };
+  if (!numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= items.length)) return undefined;
+  if (new Set(numbers).size !== items.length) return undefined;
+  return numbers.map((n) => items[n - 1]!);
+}
+
+function parseOrderingText(items: string[], raw: string): string[] | undefined {
   const parts = raw.split(/[,，、;；>\n]+/).map((part) => part.trim()).filter(Boolean);
-  if (parts.length === items.length && parts.every((part) => items.includes(part))) {
-    return { ok: true, answer: parts };
-  }
+  if (parts.length !== items.length) return undefined;
+  if (!parts.every((part) => items.includes(part))) return undefined;
+  return parts;
+}
+
+function parseOrdering(q: Question, raw: string): ParsedChatAnswer {
+  const items = q.items ?? [];
+  const answer = parseOrderingNumbers(items, raw) ?? parseOrderingText(items, raw);
+  if (answer) return { ok: true, answer };
   return { ok: false, error: `无法识别答案。${answerInstruction(q)}` };
 }
 

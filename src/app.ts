@@ -134,7 +134,7 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   const chatService = new ChatService({
     config, questions, practice: practiceService, rechecks, recheckGrading, recheckGrades,
     sessions: chatSessions, events: chatInboundEvents, users: userRepo, userService, notifier, audit,
-    resolveUnionId: dingTalkApp ? (staffUserId) => dingTalkApp.resolveUnionId(staffUserId) : undefined,
+    resolveUnionId: createUnionResolver(dingTalkApp),
   });
   const feynmanService = new FeynmanService({ submissions: feynmanRepo, questions, checkins, audit, config });
   const reportService = new ReportService({ attempts, questions, memory, feynman: feynmanRepo, sessions: sessionRepo, deleted, audit, recheckDraws: { byLocalMonth: (m: string) => draws.byLocalMonth(m).map((d) => ({ userId: d.userId, status: d.status })) }, config });
@@ -188,6 +188,10 @@ export function buildApp(deps: AppDeps = {}): { app: FastifyInstance; db: Db; no
   });
 
   return { app, db, notifier, scheduler, chat: chatService, config };
+}
+
+function createUnionResolver(app: DingTalkAppNotifier | null): (staffUserId: string) => Promise<string | undefined> {
+  return (staffUserId) => (app ? app.resolveUnionId(staffUserId) : Promise.resolve(undefined));
 }
 
 function createBackupService(db: Db, config: AppConfig): BackupService | undefined {

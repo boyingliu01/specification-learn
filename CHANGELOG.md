@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.13.1] - 2027-01-03
+
+### Fixed
+- 聊天功能 CCN 收敛：拆分 `ChatService.handleRecheckAnswer` / `parseOrdering`，并将 `buildApp` 的 unionId 解析器移到顶层，修复 CI Complexity ratchet 失败
+
 ## [0.13.0] - 2027-01-02
 
 ### Added
