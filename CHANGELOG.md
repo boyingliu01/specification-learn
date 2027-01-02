@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.12.12] - 2027-01-02
+
+### Fixed
+- 保持 `PracticeService.attempt` 的 CCN 在基线内（移除 `source_url` 附加分支），修复 CI Complexity ratchet 失败
+
 ## [0.12.11] - 2027-01-02
 
 ### Added
